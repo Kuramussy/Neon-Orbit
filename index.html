@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>NEON ORBIT — Ball Fight</title>
+
+
+
+
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div id="shell">
+<canvas id="game" width="1280" height="720"></canvas>
+<div id="hud">
+ <div class="hudtop">
+  <div class="playerbox"><div class="name blue">01 / AZURE</div><div class="hpwrap"><div class="hp" id="bluehp"></div></div><div class="hptext" id="blueval">100 / 100 HP</div></div>
+  <div class="centerhud">NEON ORBIT<br><span style="color:#426783">STAGE <span id="stageNumber">1</span> · <span id="stageMode">COMBAT SIMULATION</span></span></div>
+  <div class="playerbox right"><div class="name red">RED CPU SQUAD</div><div class="hpwrap"><div class="hp redhp" id="redhp"></div></div><div class="hptext" id="redval">100 / 100 HP</div></div>
+ </div>
+ <div id="dashHud"><div class="dashlabel" id="abilityLabel">PHASE DASH</div><div class="dashbar"><div id="dashfill"></div></div><div id="dashstate">READY · SPACE</div></div>
+ <div id="hint">MOVE  WASD / ARROW KEYS<br><span id="controlHint">PHASE DASH  SPACE</span><br>PAUSE  ESC</div><div id="combatHud"><div id="weaponHud">WEAPON: BASIC CORE</div><div id="skillHud">J PRIMARY · K SKILL</div><div id="skinAbilityHud">SKIN POWER · Q</div><div id="skinPassiveHud">SKIN PASSIVE</div><div id="coinHud">◈ 0 COINS</div></div>
+ <button id="pauseBtn">Ⅱ PAUSE</button>
+ <div id="trainPanel"><b>DAMAGE TEST</b><div><span>LAST HIT</span><span id="tLast">0</span></div><div><span>TOTAL</span><span id="tTotal">0</span></div><div><span>DPS · 5s</span><span id="tDps">0.0</span></div><div><span>TAKEN</span><span id="tTaken">0</span></div><button id="trainReset">↻ RESET TRAINING</button><div id="trainWepSel" class="trainSel"></div><div id="trainSkinSel" class="trainSel"></div></div>
+</div>
+<div id="toast"></div>
+<div class="overlay" id="menu">
+ <div class="panel">
+  <div class="cornericons">
+   <button class="iconbtn" id="resetBtn" title="Reset" aria-label="Reset"><span>&#8635;</span><small>RESET</small></button>
+   <button class="iconbtn" id="trainBtn" title="Training" aria-label="Training"><span>&#9678;</span><small>TRAIN</small></button>
+   <button class="iconbtn danger" id="exitBtn" title="Exit" aria-label="Exit"><span>&#9211;</span><small>EXIT</small></button>
+  </div>
+  <div class="eyebrow">/// combat arena online</div>
+  <h1>NEON <span>ORBIT</span></h1>
+  <div class="coinline" id="menuCoins">◈ 0 COINS</div><div class="stagerow"><button class="btn" id="startBtn">▶ &nbsp; Play</button><button class="btn secondary questbtn" id="questsBtn">&#9670; &nbsp;Quests<i class="qalert">!</i></button></div>
+  <div class="menugrid">
+   <button class="btn secondary" id="weaponsBtn">⚔ &nbsp;Weapon Selection</button>
+   <button class="btn secondary" id="skinSelBtn">◉ &nbsp;Skin Selection</button>
+   <button class="btn secondary" id="optionsBtn">⚙ &nbsp;Options</button>
+   <button class="btn secondary" id="devCodeBtn">⌘ &nbsp;Developer Code</button>
+   <button class="btn secondary" id="skinsBtn">✦ &nbsp;Gacha</button>
+   <button class="btn secondary" id="indexBtn">☠ &nbsp;Enemy Index</button>
+     </div>
+ </div>
+</div>
+
+<div class="overlay" id="quests" style="display:none">
+ <div class="panel questpanel">
+  <div class="eyebrow">/// mission archive</div>
+  <h1>QUESTS</h1>
+  <div class="chaptertabs questtabs">
+   <button class="chaptertab on" id="qtabDaily">DAILY<i class="qtabdot">!</i></button>
+   <button class="chaptertab" id="qtabSkin">TRIALS</button>
+   <button class="chaptertab" id="qtabAch">ACHIEVEMENTS<i class="qtabdot">!</i></button>
+  </div>
+  <div class="questtimer" id="questTimer"></div>
+  <div class="questlist" id="questList"></div>
+  <button class="btn secondary" id="questsBack">&#8592; &nbsp; Back</button>
+ </div>
+</div>
+<div class="overlay" id="playmode" style="display:none">
+ <div class="panel"><div class="eyebrow">/// select mission type</div><h1>PLAY</h1><div class="sub">CHOOSE YOUR BATTLEFIELD</div>
+ <button class="btn" id="playStages">▶ &nbsp; Stages</button><button class="btn" id="playInf">♾ &nbsp; Infinite</button><button class="btn secondary" id="playBack">↩ &nbsp; Back</button></div>
+</div>
+<div class="overlay" id="stages" style="display:none">
+ <div class="panel"><div class="eyebrow">/// campaign progression</div><h1 id="chapterTitle">CHAPTER 1</h1><div class="sub" id="chapterSub"></div>
+ <div class="chaptertabs chtabs3"><button class="chaptertab" id="ch1Tab">CHAPTER 1</button><button class="chaptertab" id="ch2Tab">CHAPTER 2</button><button class="chaptertab" id="ch3Tab">CHAPTER 3</button><button class="chaptertab" id="ch4Tab">CHAPTER 4</button></div>
+ <div class="stagegrid" id="stageGrid"></div><div class="stageinfo" id="stageInfo">Select an unlocked stage to begin.</div>
+ <button class="btn secondary" id="stageBack">↩ &nbsp; Back</button></div>
+</div>
+<div class="overlay" id="weapons" style="display:none"><div class="panel"><div class="eyebrow">/// loadout configuration</div><h1>WEAPONS</h1><div class="coinline" id="weaponCoins">◈ 0 COINS</div><div class="selwrap"><div class="selcol" id="wpList"></div><div class="selinfo wpinfo"><div class="wpleft"><canvas id="wpPrev" width="240" height="240"></canvas><div class="spname" id="wpName"></div><div class="sprar" id="wpRar"></div><button class="btn" id="wpEquip">EQUIP</button></div><div class="wpright"><div class="spbox pas"><div class="sptag">STATS</div><div id="wpStats"></div></div><div class="spbox act"><div class="sptag">MOVES</div><div id="wpMoves"></div></div></div></div></div><button class="btn secondary" id="weaponsBack">↩ &nbsp; Back</button></div></div>
+<div class="overlay" id="razorPick" style="display:none"><div class="panel" style="max-width:760px"><div class="eyebrow">/// mono razors</div><h1>CHOOSE YOUR BLADES</h1><div class="sub" id="razorPickSub">Select a Mono Razors variant.</div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0;text-align:left">
+ <button class="btn" id="razorNormalBtn" style="margin:0;padding:18px;border-color:#38dfff88;background:linear-gradient(145deg,#0b3142,#10213a)"><div style="font-size:18px;letter-spacing:.12em">NORMAL</div><div style="font-size:11px;opacity:.8;margin-top:6px;letter-spacing:.08em">CLASSIC MONO RAZORS</div><div id="razorNormalDesc" style="font-size:11px;line-height:1.5;margin-top:10px;font-weight:600;opacity:.9;letter-spacing:.03em;text-transform:none"></div></button>
+ <button class="btn" id="razorShadowBtn" style="margin:0;padding:18px;border-color:#a855ff88;background:linear-gradient(145deg,#1b0d33,#2a0b3d)"><div style="font-size:18px;letter-spacing:.12em;color:#e8d6ff">SHADOW DAGGERS</div><div id="razorShadowNote" style="font-size:11px;opacity:.85;margin-top:6px;letter-spacing:.08em;color:#c7a1ff">REQUIRES SHADOW MONARCH</div><div id="razorShadowDesc" style="font-size:11px;line-height:1.5;margin-top:10px;font-weight:600;opacity:.95;letter-spacing:.03em;text-transform:none;color:#c7a1ff"></div></button>
+</div>
+<button class="btn secondary" id="razorPickBack">↩ &nbsp; Back</button></div></div>
+<div class="overlay" id="skins" style="display:none">
+ <div class="panel"><div class="eyebrow">/// core appearance laboratory</div><h1>GACHA</h1><div class="chaptertabs" style="grid-template-columns:1fr;margin:6px 0"><button class="chaptertab on">✦ SKIN</button></div><div class="gachahero"><div class="gacharingspin"><i>✦</i></div><div class="gachacopy"><b>STANDARD SUMMON</b><small id="pullRateNote">NEW PLAYER OFFER: FIRST 30 PULLS 80% OFF</small></div></div><div class="coinline" id="skinCoins">◈ 0 COINS</div><div class="gacharow"><button class="btn" id="pullSkinBtn">✦ &nbsp;PULL ×1<br><span class="pcost">20 COINS</span><span class="pbadge">80% OFF</span></button><button class="btn" id="pull10Btn">✦ &nbsp;PULL ×10<br><span class="pcost">180 COINS</span><span class="pbadge">80% OFF</span></button></div><button class="btn secondary" id="pullAgainBtn" style="display:none">PULL AGAIN</button><button class="btn secondary" id="ratesBtn">％ &nbsp;Gacha Rates</button><div class="stageinfo" id="skinPity"><div class="pityrow"><span>LEGENDARY GUARANTEE</span><b>50 PULLS</b></div><div class="pitybar"><i style="width:0%"></i></div><div class="pityrow"><span>MYTHIC GUARANTEE</span><b>100 PULLS</b></div><div class="pitybar mythic"><i style="width:0%"></i></div><div class="pityrow"><span>SECRET GUARANTEE</span><b>300 PULLS</b></div><div class="pitybar secret"><i style="width:0%"></i></div></div><div class="stageinfo" id="skinResult">Every skin has its own colors, aura and combat effects. Duplicate refunds depend on rarity.</div><div class="skinlist" id="skinList"></div><button class="btn secondary" id="skinsBack">↩ &nbsp; Back</button></div>
+</div>
+<div class="overlay" id="resetConfirm" style="display:none">
+ <div class="panel"><div class="eyebrow" style="color:#ff8fa6">/// warning</div><h1>RESET GAME?</h1><div class="sub">CHOOSE HOW MUCH TO RESET</div>
+ <div class="resetlist"><b style="color:#70ffbd">RESET PROGRESS</b>Coins · Stage progress · Purchased weapons<br>Gacha guarantee counters · Options<br><span style="color:#70ffbd">Your unlocked skins and equipped skin stay safe.</span></div>
+ <div class="resetlist"><b style="color:#ff718b">FULL RESET</b>Everything returns to a brand-new save.<br>All skins, weapons, coins, stages, pity, and settings are erased. The three listed codes can each be redeemed once again.</div>
+ <button class="btn" id="resetCancelBtn">↩ &nbsp; Cancel</button><button class="btn secondary" id="resetYesBtn">⟲ &nbsp; Reset Progress (Keep Skins)</button><button class="btn secondary danger" id="resetEverythingBtn">☠ &nbsp; FULL RESET — ERASE EVERYTHING</button></div>
+</div>
+<div class="overlay" id="skinsel" style="display:none">
+ <div class="panel"><div class="eyebrow">/// core selection</div><h1>SKINS</h1>
+  <div class="selwrap">
+   <div class="selcol" id="skinSelList"></div>
+   <div class="selinfo">
+    <canvas id="skinPrev" width="240" height="240"></canvas>
+    <div class="spname" id="spName"></div><div class="sprar" id="spRarity"></div>
+    <div class="coinline shards" id="skinShards">✦ 0 COSMIC SHARDS</div><button class="btn" id="spEquip">EQUIP</button>
+    <div class="spbox pas"><div class="sptag">PASSIVE</div><div id="spPassive"></div></div>
+    <div class="spbox act"><div class="sptag" id="spActiveTag">ACTIVE</div><div id="spActive"></div></div>
+    <div class="spbox kat" id="spKatBox"><div class="sptag">KATANA SKILL</div><div id="spKat"></div></div>
+     <div class="spbox skintree"><div class="sptag">UPGRADE PATH · SKILL TREE</div><div id="skinTree"></div></div>
+   </div>
+  </div>
+  <button class="btn secondary" id="skinselBack">↩ &nbsp; Back</button></div>
+</div>
+<div class="overlay" id="rates" style="display:none">
+ <div class="panel"><div class="eyebrow">/// drop probability</div><h1>GACHA RATES</h1><div class="sub">COMMON TO MYTHIC</div><div class="ratelist" id="rateList"></div><div class="stageinfo">Guaranteed Legendary by the 50th pull without one.<br>Guaranteed Mythic by the 100th pull without one.<br>Guaranteed Secret by the 300th pull without one.</div><button class="btn secondary" id="ratesBack">↩ &nbsp; Back</button></div>
+</div>
+<div class="overlay" id="devcode" style="display:none">
+ <div class="panel"><div class="eyebrow">/// DEV-CODES · ONE REDEEM PER RESET</div><h1>DEVELOPER CODE</h1><div class="sub">REDEEM EACH CODE ONCE; FULL RESET ALLOWS ONE MORE REDEEM</div>
+ <input id="devPassword" type="password" autocomplete="off" placeholder="Enter secret password" style="width:100%;box-sizing:border-box;padding:14px;margin:14px 0;background:#071525;border:1px solid #38dfff88;border-radius:8px;color:#fff;font:inherit;text-align:center;letter-spacing:.12em">
+ <div class="devcodelist">
+  <div class="devcoderow"><code>TOOMANYFIXES</code><span>+2,000 Coins</span></div>
+  <div class="devcoderow"><code>THEPRIDEUPD</code><span>+1,000 Coins · Solar Flare skin</span></div>
+  <div class="devcoderow"><code>THESHADOWMONARCHUPD</code><span>+1,000 Coins · Plasma Knight · 10 Rare Shards</span></div>
+ </div>
+ <div class="stageinfo" id="devCodeResult">Enter a code above to redeem its reward.</div><button class="btn" id="devSubmit">REDEEM CODE</button><button class="btn secondary" id="devBack">↩ &nbsp; Back</button></div>
+</div>
+<div class="overlay" id="pause" style="display:none">
+ <div class="panel"><div class="eyebrow">/// simulation suspended</div><h1>PAUSED</h1><div class="sub">TAKE A BREATHER, PILOT.</div>
+ <button class="btn" id="resumeBtn">▶ &nbsp; Resume</button><button class="btn secondary" id="pauseOptionsBtn">⚙ &nbsp; Options</button><button class="btn secondary" id="restartBtn">↻ &nbsp; Restart</button><button class="btn secondary" id="menuBtn">⌂ &nbsp; Main Menu</button></div>
+</div>
+<div class="overlay" id="options" style="display:none">
+ <div class="panel" id="optionsPanel" style="display:block"><div class="eyebrow">/// system configuration</div><h1>OPTIONS</h1><div class="sub">TUNE YOUR ARENA</div>
+ <div class="optionrow"><span>Frame rate</span><select id="fps"><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="120">120 FPS</option><option value="0">Unlimited</option></select></div>
+ <div class="optionrow"><span>Graphics quality</span><select id="fx"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></div>
+ <div class="stageinfo" id="gfxHint"></div>
+ <div class="optionrow"><span>Music volume</span><input id="musicVolume" type="range" min="0" max="100" value="80" style="width:48%;accent-color:#37dfff"></div>
+ <div class="optionrow"><span>Mute music</span><input id="musicMute" type="checkbox" style="width:18px;height:18px;accent-color:#37dfff"></div>
+ <div class="optionrow"><span>Sound effects (SFX)</span><input id="sfxMute" type="checkbox" style="width:18px;height:18px;accent-color:#37dfff"></div>
+ <div class="optionrow"><span>SFX volume</span><input id="sfxVolume" type="range" min="0" max="100" value="80" style="width:48%;accent-color:#37dfff"></div>
+ <div class="optionrow"><span>Screen shake</span><input id="accShake" type="checkbox" checked style="width:18px;height:18px;accent-color:#37dfff"></div>
+ <div class="optionrow"><span>Screen flashes</span><input id="accFlash" type="checkbox" checked style="width:18px;height:18px;accent-color:#37dfff"></div>
+ <div class="stageinfo">MENU THEME · ORBITAL SIGNALS &nbsp; / &nbsp; BATTLE THEME · NEON OVERDRIVE</div>
+ <button class="btn" id="backOptions">↩ &nbsp; Back</button></div>
+</div>
+<div class="overlay" id="result" style="display:none">
+ <div class="panel"><div class="eyebrow">/// combat report</div><h1 id="resultTitle">VICTORY</h1><div class="sub" id="resultSub">OPPONENT CORE DEACTIVATED</div>
+<div class="stageinfo" id="infStats" style="display:none;text-align:left;margin:14px 0;padding:10px 12px"><div style="display:flex;justify-content:space-between;line-height:1.9"><span>WAVES SURVIVED</span><b id="infWaves" style="color:#54e5ff">0</b></div><div style="display:flex;justify-content:space-between;line-height:1.9"><span>COINS EARNED</span><b id="infCoins" style="color:#ffd76a">◈ 0</b></div><div style="display:flex;justify-content:space-between;line-height:1.9"><span>ENEMIES DEFEATED</span><b id="infKills" style="color:#ff6384">0</b></div></div>
+<button class="btn" id="nextBtn">▶ &nbsp; Next Stage</button><button class="btn" id="retryBtn">↻ &nbsp; Retry</button><button class="btn secondary" id="againBtn">☰ &nbsp; Stage Select</button><button class="btn secondary" id="resultMenuBtn">⌂ &nbsp; Main Menu</button></div>
+</div>
+</div>
+  
+<button id="cineSkip" class="cineSkip" style="display:none" onclick="window.__shadowSkipCut&&window.__shadowSkipCut();window.__prideSkipCut&&window.__prideSkipCut();window.__bsSkipDeath&&window.__bsSkipDeath();window.__msSkip&&window.__msSkip()">SKIP CUTSCENE</button><script src="js/game.js" defer></script>
+</body>
+</html>

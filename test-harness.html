@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neon Orbit · Test Harness</title>
+<style>
+body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:#050914;color:#eaf8ff}
+header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:#0b1a2b;border-bottom:1px solid #315878}
+header b{letter-spacing:.12em;font-size:13px}
+button{border:1px solid #38dfff88;background:#0b6380;color:#fff;font-weight:800;letter-spacing:.08em;padding:8px 12px;border-radius:7px;cursor:pointer}
+button:hover{background:#0f86ab}
+#hStatus{font-size:11px;color:#8ea9c7}
+iframe{width:100%;height:calc(100vh - 150px);border:0;background:#050914}
+#log{height:96px;margin:0;overflow:auto;font:11px monospace;padding:8px;border-top:1px solid #315878;white-space:pre-wrap;color:#b9cde1}
+</style>
+</head>
+<body>
+<header>
+  <b>NEON ORBIT TEST HARNESS</b>
+  <button id="hUnlock" title="Redeem the FRIEDCHICKEN dev code">UNLOCK EVERYTHING · FRIEDCHICKEN</button>
+  <button id="hTrain" title="Start Training stage">START TRAINING</button>
+  <button id="hFrost" title="Equip Frostbite">EQUIP FROSTBITE</button>
+  <span id="hStatus"></span>
+</header>
+<iframe id="game" src="index.html" title="Neon Orbit"></iframe>
+<pre id="log"></pre>
+<script>
+(function(){
+ const frame=document.getElementById('game'),logEl=document.getElementById('log'),status=document.getElementById('hStatus');
+ function log(m){logEl.textContent+=m+'\n';logEl.scrollTop=logEl.scrollHeight;}
+ function doc(){return frame.contentDocument;}
+ window.addEventListener('error',e=>log('PAGE ERROR: '+e.message));
+ frame.addEventListener('load',()=>{status.textContent='game loaded';log('game frame loaded');});
+
+ document.getElementById('hUnlock').onclick=function(){
+   const d=doc();if(!d)return;
+   const devBtn=d.getElementById('devCodeBtn');if(devBtn)devBtn.click();
+   const pw=d.getElementById('devPassword');if(pw)pw.value='FRIEDCHICKEN';
+   const submit=d.getElementById('devSubmit');if(submit)submit.click();
+   const out=d.getElementById('devCodeResult');
+   log('unlock everything: '+(out?out.textContent:'(no result element)'));
+   const back=d.getElementById('devBack');if(back)back.click(); // back to menu
+ };
+
+ document.getElementById('hTrain').onclick=function(){
+   const d=doc();if(!d)return;
+   const devcode=d.getElementById('devcode');
+   const back=d.getElementById('devBack');
+   if(devcode&&devcode.style.display==='flex'&&back)back.click(); // ensure we're on the menu
+   const train=d.getElementById('trainBtn');if(train)train.click();
+   log('started training stage');
+ };
+
+ document.getElementById('hFrost').onclick=function(){
+   const d=doc();if(!d)return;
+   // equip Frostbite through Skin Selection if available
+   const selBtn=d.getElementById('skinSelBtn');if(selBtn)selBtn.click();
+   const cards=[].slice.call(d.querySelectorAll('#skinSelList .selcard'));
+   const frost=cards.find(c=>(c.textContent||'').indexOf('Frostbite')>=0);
+   if(frost){frost.click();const eq=d.getElementById('spEquip');if(eq&&!eq.disabled)eq.click();log('equipped Frostbite');}
+   else log('Frostbite not found (unlock everything first)');
+ };
+})();
+</script>
+</body>
+</html>
