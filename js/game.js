@@ -6608,6 +6608,9 @@ function sfx(name){initAudio();if(!audioCtx||!sfxMaster||sfxMuted||sfxVolume<=0)
   case 'shard':sfxVoice(880,.10,'triangle',.07,.002,1760);break;
   case 'pull':sfxVoice(200,.22,'sawtooth',.10,.004,800);sfxVoice(800,.18,'sine',.06,.004,1200);break;
   case 'click':sfxVoice(660,.04,'square',.04,.001,440);break;
+  case 'uiHover':sfxVoice(980,.045,'sine',.028,.002,1260);break;
+  case 'uiClick':sfxVoice(640,.055,'triangle',.055,.002,960);sfxVoice(1280,.05,'sine',.03,.002,1720);break;
+  case 'uiDeny':sfxVoice(240,.09,'square',.035,.002,150);break;
   case 'victory':sfxVoice(523,.14,'triangle',.09,.003);sfxVoice(659,.14,'triangle',.08,.003);sfxVoice(784,.22,'triangle',.09,.004);break;
   case 'defeat':sfxVoice(330,.18,'sawtooth',.10,.003,165);sfxVoice(196,.26,'sine',.09,.005,98);break;
   case 'prideOpen':sfxVoice(52,.85,'sine',.14,.006,34);sfxVoice(156,.7,'triangle',.05,.03,78);sfxNoise(.55,.06,220);break;
@@ -6646,6 +6649,8 @@ function sfx(name){initAudio();if(!audioCtx||!sfxMaster||sfxMuted||sfxVolume<=0)
    case 'warden':sfxThud(.28,.18,120);sfxVoice(70,.35,'sawtooth',.06,.01,35);break;
   default:sfxVoice(600,.06,'sine',.05,.002,300);
  }}
+/* UI interaction sounds for the custom cursor — never creates an AudioContext before the first gesture. */
+window.neonUiSfx=function(name){if(!audioCtx)return;sfx(name)};
 function applySfxSettings(){if(!audioCtx)return;if(sfxMaster)sfxMaster.gain.setTargetAtTime(sfxMuted?0:sfxVolume/100*0.85,audioCtx.currentTime,.03);if(_eclipseSfxAudio){try{_eclipseSfxAudio.volume=eclipseSfxVolume()}catch(e){}}localStorage.setItem('neonOrbitSfxVolume',String(sfxVolume));localStorage.setItem('neonOrbitSfxMuted',sfxMuted?'true':'false')}
 
 /* ===== CINEMATICS: Berserker death skip + letterbox; Master Swordman cinematic bar ===== */
