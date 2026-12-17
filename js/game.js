@@ -172,7 +172,7 @@ const stageLabel=s=>s===101?'TRIAL 1':s===102?'TRIAL 2':s===103?'TRIAL 3':s>30?'
 let chapter=1,stage=1,unlockedStage=readNum('neonOrbitUnlocked',1,1,LAST_STAGE),enemies=[];
 let gameMode='campaign',infiniteWave=1,infiniteIntermission=0;
 let infStats={waves:0,coins:0,kills:0},infStartCoins=0;
-let coins=readNum('neonOrbitCoins',0,0,1e9),ownedWeapons=readList('neonOrbitWeapons',['basic']),equippedWeapon=localStorage.getItem('neonOrbitEquipped')||'basic',razorVariant=(localStorage.getItem('neonOrbitRazorVariant')==='shadow'?'shadow':'normal'),victoryPaid=false,shots=[],storms=[],slashes=[],slashWaves=[],beams=[],traps=[],homingActive=0,homingTarget=null,weaponCd=0,skillCd=0;
+let coins=readNum('neonOrbitCoins',0,0,1e9),ownedWeapons=readList('neonOrbitWeapons',['basic']),equippedWeapon=localStorage.getItem('neonOrbitEquipped')||'basic',razorVariant=(localStorage.getItem('neonOrbitRazorVariant')==='shadow'?'shadow':'normal'),weaponLevels=readObj('neonOrbitWeaponLevels',{}),victoryPaid=false,shots=[],storms=[],slashes=[],slashWaves=[],beams=[],traps=[],homingActive=0,homingTarget=null,weaponCd=0,skillCd=0;
 // Poison Injection stays locked until the Ice Demon is defeated in Trial 3.
 let piUnlocked=localStorage.getItem('neonOrbitPIUnlocked')==='1';
 // ---------- Graphics quality presets ----------
@@ -221,22 +221,35 @@ let skinBadgeSeen=false;
 function saveNewSkins(){localStorage.setItem('neonOrbitNewSkins',JSON.stringify(newSkins));updateSkinBadge()}
 function updateSkinBadge(){let b=$('skinNewBadge');if(b)b.style.display=(newSkins.length&&!skinBadgeSeen)?'block':'none'}
 const skinRarity={eclipse:'Secret',projection:'Secret',blossom:'Common',plasma:'Common',verdant:'Common',rust:'Rare',frost:'Rare',void:'Rare',inferno:'Rare',toxic:'Epic',thunder:'Epic',abyssal:'Legendary',solar:'Legendary',prism:'Legendary',gravebeat:'Mythic',chrono:'Mythic',insecthashira:'Exclusive',shadow:'Exclusive',pride:'Exclusive'};
-const rarityRefund={Common:8,Rare:14,Epic:20,Legendary:35,Mythic:35,Secret:5000};
-// COSMIC SHARDS: duplicate-gacha token in five rarity types. Spent on per-skin skill-tree upgrades. When everything is owned AND fully maxed, duplicates refund coins instead.
-const SHARD_RARITIES=['Common','Rare','Epic','Legendary','Mythic'];
-const SHARD_NAME={Common:'Common Shard',Rare:'Rare Shard',Epic:'Epic Shard',Legendary:'Legendary Shard',Mythic:'Mythic Shard'};
+const rarityRefund={Common:8,Rare:14,Epic:20,Legendary:35,Mythic:35,Secret:1000};
+const SECRET_DUP_SHARDS_MIN=5,SECRET_DUP_SHARDS_MAX=10;
+// COSMIC SHARDS: duplicate-gacha token in seven rarity types (Common to Secret). Spent on per-skin skill-tree upgrades. Secret duplicates award 5-10 Secret Shards. When every skin of a rarity is owned AND fully maxed, duplicates of that rarity refund coins instead.
+const SHARD_RARITIES=['Common','Rare','Epic','Legendary','Mythic','Exclusive','Secret'];
+const SHARD_NAME={Common:'Common Shard',Rare:'Rare Shard',Epic:'Epic Shard',Legendary:'Legendary Shard',Mythic:'Mythic Shard',Exclusive:'Exclusive Shard',Secret:'Secret Shard'};
 let shards=readShards();
-function readShards(){let base={Common:0,Rare:0,Epic:0,Legendary:0,Mythic:0};let v=readObj('neonOrbitShards',{});for(let k of SHARD_RARITIES)base[k]=Math.max(0,Math.floor(Number(v[k])||0));return base}
+function readShards(){let base={Common:0,Rare:0,Epic:0,Legendary:0,Mythic:0,Exclusive:0,Secret:0};let v=readObj('neonOrbitShards',{});for(let k of SHARD_RARITIES)base[k]=Math.max(0,Math.floor(Number(v[k])||0));return base}
 function shardTotal(){return SHARD_RARITIES.reduce((n,k)=>n+(shards[k]||0),0)}
 function saveShards(){localStorage.setItem('neonOrbitShards',JSON.stringify(shards));updateShardLabels()}
-function updateShardLabels(){if(equippedSkin==='projection'){let b=$('skinShards');if(b)b.style.display='none';return;}let html=SHARD_RARITIES.map(k=>'<span class="shardchip r-'+k.toLowerCase()+'">'+SHARD_NAME[k]+' <b>'+(shards[k]||0)+'</b></span>').join('');let total='✦ '+shardTotal()+' COSMIC SHARDS';let b=$('skinShards');if(b){b.innerHTML=total+'<span class="shardchips">'+html+'</span>'}}
+function updateShardLabels(){let s2=$('stShards');if(!s2)return;let html=SHARD_RARITIES.map(k=>'<span class="shardchip r-'+k.toLowerCase()+'">'+SHARD_NAME[k]+' <b>'+(shards[k]||0)+'</b></span>').join(''),total='\u2726 '+shardTotal()+' COSMIC SHARDS';s2.innerHTML=total+'<span class="shardchips">'+html+'</span>'}
+// Replaying any Core Trial has a 70% chance to award 1-3 Exclusive Shards.
+const TRIAL_SHARD_CHANCE=.7,TRIAL_SHARD_MIN=1,TRIAL_SHARD_MAX=3;
+function rollTrialExclusiveShards(){if(!isTrialStage(stage))return 0;if(Math.random()>=TRIAL_SHARD_CHANCE)return 0;let n=TRIAL_SHARD_MIN+Math.floor(Math.random()*(TRIAL_SHARD_MAX-TRIAL_SHARD_MIN+1));shards.Exclusive=(shards.Exclusive||0)+n;saveShards();sfx('shard');return n}
 // Per-skin upgrade path shown as a skill tree. Each duplicate grants one shard matching its skin's rarity.
+const SKIN_TREE_BRANCH_IDS=['edge','aura','rampart','fury'];
+const APEX_KEYS=['apex','apex2','apex3'];
 const SKIN_TREE_NODES=[
- {id:'core',name:'CORE BOOST',desc:'+15% DAMAGE · +50 MAX HP while this skin is equipped.',cost:3,req:[]},
- {id:'edge',name:'FLUX',desc:'-30% cooldown reduction.',cost:5,req:['core']},
- {id:'aura',name:'DRIFT',desc:'+40% movement speed.',cost:5,req:['core']},
- {id:'apex',name:'APEX',desc:'Skin-specific capstone passive.',cost:20,req:[],reqAny:['edge','aura']}
+ {id:'core',name:'CORE BOOST',desc:'+15% DAMAGE \u00b7 +50 MAX HP while this skin is equipped.',cost:3,req:[]},
+ {id:'edge',name:'FLUX',desc:'-20% cooldown reduction.',cost:5,req:['core']},
+ {id:'aura',name:'DRIFT',desc:'+25% movement speed.',cost:5,req:['core']},
+ {id:'rampart',name:'RAMPART',desc:'Take 18% less damage and gain +40 max HP.',cost:5,req:['core']},
+ {id:'fury',name:'FURY',desc:'Deal +20% damage.',cost:5,req:['core']},
+ {id:'apex',name:'APEX',desc:'Skin-specific capstone passive.',cost:20,req:[],reqAny:['edge','aura','rampart','fury']},
+ {id:'apex2',name:'APEX',desc:'Alternate skin-specific capstone passive.',cost:20,req:[],reqAny:['edge','aura','rampart','fury']},
+ {id:'apex3',name:'APEX',desc:'Alternate skin-specific capstone passive.',cost:20,req:[],reqAny:['edge','aura','rampart','fury']}
 ];
+// Shard cost scales with the skin's shard rarity: common shards are plentiful, mythic/secret shards are scarce.
+const SHARD_COST_MULT={Common:3,Rare:2,Epic:1.5,Legendary:1.2,Mythic:.5,Exclusive:1,Secret:1};
+function shardNodeCost(skinId,node){return Math.max(1,Math.round(node.cost*(SHARD_COST_MULT[skillTreeRarity(skinId)]||1)))}
 let skinUpgrades=readObj('neonOrbitSkinUpgrades',{});
 let skinUpgradeCosts=readObj('neonOrbitSkinUpgradeCosts',{});
 if(localStorage.getItem('neonOrbitApexCostV2')!=='1'){
@@ -248,85 +261,203 @@ function saveSkinUpgrades(){localStorage.setItem('neonOrbitSkinUpgrades',JSON.st
 function saveSkinUpgradeCosts(){localStorage.setItem('neonOrbitSkinUpgradeCosts',JSON.stringify(skinUpgradeCosts))}
 function nodeBought(skinId,nodeId){return !!(skinUpgrades[skinId]&&skinUpgrades[skinId][nodeId])}
 const APEX_PASSIVES={
- default:{name:'Origin Guard',desc:'Take 15% less damage.'},
- plasma:{name:'Masterful Strikes',desc:'Trained Knight deals +5 additional melee damage (+12 total).'},
- solar:{name:'Solar Crown',desc:'Solar Burn deals 13 damage per second instead of 10.'},
- void:{name:'Event Horizon',desc:'Blackholes last 7 seconds and pull from a wider 275px radius.'},
- verdant:{name:'Deep Roots',desc:'Self Heal restores up to 50 HP and recharges in 10 seconds.'},
- prism:{name:'Refraction',desc:'Evasion chance rises to 25%; movement speed increases by 10%.'},
- frost:{name:'Permafrost',desc:'Freezing Touch recharges in 4.5 seconds instead of 5 seconds.'},
- thunder:{name:'Storm Conductor',desc:'Call of Thunder strikes every 8 seconds for 18 damage.'},
- inferno:{name:'Living Ember',desc:'Flame Trail lasts 6 seconds and deals 6 damage on contact.'},
- toxic:{name:'Virulent Strain',desc:'Adds a fourth Toxicity tick and recharges in 8 seconds.'},
- chrono:{name:'Temporal Reserve',desc:'Time Barrier recharges in 15 seconds and lasts 7 seconds.'},
- blossom:{name:'Eternal Bloom',desc:'Petals Draft slows 65% instead of 50%; Blooming Blossom cooldown 16s and larger radius.'},
- rust:{name:'Iron Monarch',desc:'Rusty Barrier absorbs +10 damage and Magnetic Field blast deals +10 damage.'},
- projection:{name:'Perfect Frame',desc:'Art of Projection frames last +1s and shatter for +10 damage. Projection Rush +10 damage.'},
- abyssal:{name:'Leviathan Choir',desc:'Abyssal Swarm releases 12 fish instead of 10; recharges in 18 seconds.'},
- gravebeat:{name:'Final Requiem',desc:'Requiem cooldown reduced to 8s; song-notes deal 12 damage.'},
-insecthashira:{name:'Hundred-Legged Tempo',desc:'Centipede: Hundred-Legged Zigzag recharges in 24 seconds and poison damage rises to +45%.'},
+ default:{
+  apex:{name:'Origin Guard',desc:'Take 15% less damage.'},
+  apex2:{name:'Azure Overdrive',desc:'Deal +20% damage and -10% cooldowns.',mods:{dmg:.2,cd:.1}},
+  apex3:{name:'Tidal Aegis',desc:'Take 20% less damage, gain +30 max HP and regenerate 1.5 HP/s.',mods:{dr:.2,hp:30,regen:1.5}}
+ },
+ plasma:{
+  apex:{name:'Masterful Strikes',desc:'Trained Knight deals +5 additional melee damage (+12 total).'},
+  apex2:{name:'Verdict Lance',desc:'Deal +20% damage and enemies below 30% HP take +30% more damage.',mods:{dmg:.2,execute:.3}},
+  apex3:{name:'Aegis of Valor',desc:'Take 20% less damage, gain +30 max HP and regenerate 1.5 HP/s.',mods:{dr:.2,hp:30,regen:1.5}}
+ },
+ solar:{
+  apex:{name:'Solar Crown',desc:'Solar Burn deals 13 damage per second instead of 10.'},
+  apex2:{name:'Corona Judgment',desc:'Deal +20% damage and enemies at full HP take +25% more damage.',mods:{dmg:.2,opener:.25}},
+  apex3:{name:'Helios Mantle',desc:'Take 20% less damage, gain +30 max HP and regenerate 1.5 HP/s.',mods:{dr:.2,hp:30,regen:1.5}}
+ },
+ void:{
+  apex:{name:'Event Horizon',desc:'Blackholes last 7 seconds and pull from a wider 275px radius.'},
+  apex2:{name:'Gravity Spike',desc:'Deal +20% damage and -12% cooldowns.',mods:{dmg:.2,cd:.12}},
+  apex3:{name:'Nether Cloak',desc:'Take 18% less damage and +18% move speed.',mods:{dr:.18,spd:.18}}
+ },
+ verdant:{
+  apex:{name:'Deep Roots',desc:'Self Heal restores up to 50 HP and recharges in 10 seconds.'},
+  apex2:{name:'Harvest Reaping',desc:'Deal +20% damage and heal 15 HP whenever you kill an enemy.',mods:{dmg:.2,killHeal:15}},
+  apex3:{name:'Grovewarden',desc:'Take 20% less damage, gain +35 max HP and regenerate 2 HP/s.',mods:{dr:.2,hp:35,regen:2}}
+ },
+ prism:{
+  apex:{name:'Refraction',desc:'Evasion chance rises to 25%; movement speed increases by 10%.'},
+  apex2:{name:'Spectrum Break',desc:'Deal +18% damage and 15% chance to deal double damage.',mods:{dmg:.18,crit:.15}},
+  apex3:{name:'Mirror Bastion',desc:'Take 18% less damage and +15% move speed.',mods:{dr:.18,spd:.15}}
+ },
+ frost:{
+  apex:{name:'Permafrost',desc:'Freezing Touch recharges in 4.5 seconds instead of 5 seconds.'},
+  apex2:{name:'Cryo Shatter',desc:'Deal +18% damage, -12% cooldowns and enemies below 30% HP take +30% more damage.',mods:{dmg:.18,cd:.12,execute:.3}},
+  apex3:{name:'Winter Ward',desc:'Take 20% less damage, gain +30 max HP and regenerate 1.5 HP/s.',mods:{dr:.2,hp:30,regen:1.5}}
+ },
+ thunder:{
+  apex:{name:'Storm Conductor',desc:'Call of Thunder strikes every 8 seconds for 18 damage.'},
+  apex2:{name:'Voltaic Overdrive',desc:'Deal +20% damage and -12% cooldowns.',mods:{dmg:.2,cd:.12}},
+  apex3:{name:'Static Reflex',desc:'Take 18% less damage and +15% move speed.',mods:{dr:.18,spd:.15}}
+ },
+ inferno:{
+  apex:{name:'Living Ember',desc:'Flame Trail lasts 6 seconds and deals 6 damage on contact.'},
+  apex2:{name:'Ember Feast',desc:'Deal +20% damage and heal 15 HP whenever you kill an enemy.',mods:{dmg:.2,killHeal:15}},
+  apex3:{name:'Cinderplate',desc:'Take 20% less damage and gain +35 max HP.',mods:{dr:.2,hp:35}}
+ },
+ toxic:{
+  apex:{name:'Virulent Strain',desc:'Adds a fourth Toxicity tick and recharges in 8 seconds.'},
+  apex2:{name:'Venom Verdict',desc:'Deal +20% damage and enemies below 30% HP take +30% more damage.',mods:{dmg:.2,execute:.3}},
+  apex3:{name:'Miasma Shroud',desc:'Take 20% less damage and -10% cooldowns.',mods:{dr:.2,cd:.1}}
+ },
+ chrono:{
+  apex:{name:'Temporal Reserve',desc:'Time Barrier recharges in 15 seconds and lasts 7 seconds.'},
+  apex2:{name:'Paradox Overclock',desc:'Deal +18% damage and -15% cooldowns.',mods:{dmg:.18,cd:.15}},
+  apex3:{name:'Time Bastion',desc:'Take 20% less damage, gain +30 max HP and +10% move speed.',mods:{dr:.2,hp:30,spd:.1}}
+ },
+ blossom:{
+  apex:{name:'Eternal Bloom',desc:'Petals Draft slows 65% instead of 50%; Blooming Blossom cooldown 16s and larger radius.'},
+  apex2:{name:'Petal Tempest',desc:'Deal +20% damage, -10% cooldowns and +10% move speed.',mods:{dmg:.2,cd:.1,spd:.1}},
+  apex3:{name:'Garden Keeper',desc:'Take 20% less damage, gain +30 max HP and regenerate 1.5 HP/s.',mods:{dr:.2,hp:30,regen:1.5}}
+ },
+ rust:{
+  apex:{name:'Iron Monarch',desc:'Rusty Barrier absorbs +10 damage and Magnetic Field blast deals +10 damage.'},
+  apex2:{name:'Oxide Execution',desc:'Deal +20% damage and enemies below 30% HP take +30% more damage.',mods:{dmg:.2,execute:.3}},
+  apex3:{name:'Ironclad Forge',desc:'Take 22% less damage, gain +35 max HP and regenerate 1.5 HP/s.',mods:{dr:.22,hp:35,regen:1.5}}
+ },
+ projection:{
+  apex:{name:'Perfect Frame',desc:'Art of Projection frames last +1s and shatter for +10 damage. Projection Rush +10 damage.'},
+  apex2:{name:'Shatterpoint Mirror',desc:'Deal +18% damage, -12% cooldowns and -15% dash cooldown.',mods:{dmg:.18,cd:.12,dashCd:.15}},
+  apex3:{name:'Phantom Veil',desc:'Take 18% less damage, +15% move speed and -15% dash cooldown.',mods:{dr:.18,spd:.15,dashCd:.15}}
+ },
+ abyssal:{
+  apex:{name:'Leviathan Choir',desc:'Abyssal Swarm releases 12 fish instead of 10; recharges in 18 seconds.'},
+  apex2:{name:'Trench Hunter',desc:'Deal +20% damage and heal 15% of damage dealt (up to 20 per hit).',mods:{dmg:.2,lifesteal:.15}},
+  apex3:{name:'Leviathan Hide',desc:'Take 20% less damage, gain +35 max HP and regenerate 1.5 HP/s.',mods:{dr:.2,hp:35,regen:1.5}}
+ },
+ gravebeat:{
+  apex:{name:'Final Requiem',desc:'Requiem cooldown reduced to 8s; song-notes deal 12 damage.'},
+  apex2:{name:'Dissonant Crescendo',desc:'Deal +18% damage and 15% chance to deal double damage.',mods:{dmg:.18,crit:.15}},
+  apex3:{name:'Requiem Shroud',desc:'Take 20% less damage, gain +30 max HP and +10% move speed.',mods:{dr:.2,hp:30,spd:.1}}
+ },
+ insecthashira:{
+  apex:{name:'Hundred-Legged Tempo',desc:'Centipede: Hundred-Legged Zigzag recharges in 24 seconds and poison damage rises to +45%.'},
+  apex2:{name:'Stinger Verdict',desc:'Deal +20% damage and enemies below 30% HP take +30% more damage.',mods:{dmg:.2,execute:.3}},
+  apex3:{name:'Butterfly Ward',desc:'Take 18% less damage, +15% move speed and -15% dash cooldown.',mods:{dr:.18,spd:.15,dashCd:.15}}
+ },
+ shadow:{
+  apex:{name:'Monarch\'s Edict',desc:'Shadow Domain lasts 40 seconds and its allies deal +50% damage instead of +30%.'},
+  apex2:{name:'Sovereign\'s Reach',desc:'Deal +20% damage and heal 15% of damage dealt (up to 20 per hit).',mods:{dmg:.2,lifesteal:.15}},
+  apex3:{name:'Umbral Shroud',desc:'Take 22% less damage, gain +30 max HP and +10% move speed.',mods:{dr:.22,hp:30,spd:.1}}
+ },
+ pride:{
+  apex:{name:'Unbroken Sun',desc:'Prideful Sun aura deals 8 damage per pulse and Sun Touch recharges in 5 seconds.'},
+  apex2:{name:'Lion\'s Judgment',desc:'Deal +20% damage and enemies below 30% HP take +30% more damage.',mods:{dmg:.2,execute:.3}},
+  apex3:{name:'Golden Mantle',desc:'Take 22% less damage, gain +30 max HP and regenerate 1.5 HP/s.',mods:{dr:.22,hp:30,regen:1.5}}
+ },
+ eclipse:{
+  apex:{name:'Dismantle Eternal',desc:'Malevolent Shrine lasts 40 seconds and Open Furnace burns for 7 ticks instead of 5.'},
+  apex2:{name:'Cursed Onslaught',desc:'Deal +20% damage and heal 15% of damage dealt (up to 20 per hit).',mods:{dmg:.2,lifesteal:.15}},
+  apex3:{name:'Malevolent Hide',desc:'Take 22% less damage and gain +35 max HP.',mods:{dr:.22,hp:35}}
+ }
 };
-// APEX additionally grants a small universal edge so the capstone is never worthless: +5% damage on top of each skin-specific effect.
-function apexDamageMul(skinId=equippedSkin){return hasApex(skinId)?1.05:1}
+// Every APEX passive (whichever of the three is chosen) grants +5% damage on top of its listed effect.
+// The two alternate APEX passives per skin use a shared modifier kit:
+//  dmg=+% outgoing damage, dr=-% incoming damage, hp=+max HP, cd=-% cooldowns, spd=+% move speed,
+//  regen=HP/s, execute=+% damage vs enemies at <=30% HP, opener=+% damage vs full-HP enemies,
+//  lowHp=+% damage while at <=50% HP, lowHpDr=-% damage taken while at <=50% HP, killHeal=HP per kill,
+//  crit=chance to deal double damage, lifesteal=% of damage dealt healed (max 20/hit), dashCd=-% dash cooldown.
+function apexKeyFor(skinId=equippedSkin){return APEX_KEYS.find(k=>APEX_PASSIVES[skinId]&&APEX_PASSIVES[skinId][k]&&nodeBought(skinId,k))||null}
+function hasAnyApex(skinId=equippedSkin){return !!apexKeyFor(skinId)}
+function apexMods(skinId=equippedSkin){let k=apexKeyFor(skinId);return (k&&APEX_PASSIVES[skinId][k].mods)||{}}
+function apexMod(name,skinId=equippedSkin){return Number(apexMods(skinId)[name])||0}
+function apexPassiveName(skinId=equippedSkin){let k=apexKeyFor(skinId);return k?APEX_PASSIVES[skinId][k].name:''}
+function apexDamageMul(skinId=equippedSkin){return hasAnyApex(skinId)?1.05+apexMod('dmg',skinId):1}
+function apexDamageRoll(target,amount){let mods=apexMods();amount=Math.max(1,Math.round(amount*apexDamageMul()));
+ if(mods.execute&&target.max>0&&target.hp<=target.max*.3)amount=Math.max(1,Math.round(amount*(1+mods.execute)));
+ if(mods.opener&&target.max>0&&target.hp>=target.max)amount=Math.max(1,Math.round(amount*(1+mods.opener)));
+ if(mods.lowHp&&blue.hp<=blue.max*.5)amount=Math.max(1,Math.round(amount*(1+mods.lowHp)));
+ if(mods.crit&&!needleCritOn()&&Math.random()<mods.crit){amount*=2;texts.push({x:target.x,y:target.y-target.r-28,text:'CRIT',color:'#ffd36e',life:.7})}
+ return amount}
+function apexTick(dt){if(state!=='playing')return;let r=apexMod('regen');if(r>0&&blue.hp>0&&blue.hp<blue.max)blue.hp=Math.min(blue.max,blue.hp+r*dt)}
 const SKIN_TREE_PATHS={
- default:{edge:['PHASE CIRCUIT','Accelerates cooldown recovery by 30%.'],aura:['ORBITAL THRUST','Increases movement speed by 40%.']},
- plasma:{edge:['RAPID RECAST','Accelerates cooldown recovery by 30%.'],aura:['VIOLET SURGE','Increases movement speed by 40%.']},
- solar:{edge:['SUNFIRE RHYTHM','Accelerates cooldown recovery by 30%.'],aura:['SOLAR FLIGHT','Increases movement speed by 40%.']},
- void:{edge:['RIFT RECURRENCE','Accelerates cooldown recovery by 30%.'],aura:['GRAVITY WAKE','Increases movement speed by 40%.']},
- verdant:{edge:['LIFEBLOOM CYCLE','Accelerates cooldown recovery by 30%.'],aura:['ROOTSPRINT','Increases movement speed by 40%.']},
- prism:{edge:['PRISMATIC TEMPO','Accelerates cooldown recovery by 30%.'],aura:['SPECTRUM SHIFT','Increases movement speed by 40%.']},
- frost:{edge:['GLACIAL TEMPO','Accelerates cooldown recovery by 30%.'],aura:['BLIZZARD GLIDE','Increases movement speed by 40%.']},
- thunder:{edge:['STORM CYCLE','Accelerates cooldown recovery by 30%.'],aura:['LIGHTNING STEP','Increases movement speed by 40%.']},
- inferno:{edge:['EMBER RHYTHM','Accelerates cooldown recovery by 30%.'],aura:['CINDER RUSH','Increases movement speed by 40%.']},
- toxic:{edge:['VENOM CYCLE','Accelerates cooldown recovery by 30%.'],aura:['MIASMA FLOW','Increases movement speed by 40%.']},
- chrono:{edge:['TIME DILATION','Accelerates cooldown recovery by 30%.'],aura:['CHRONO SHIFT','Increases movement speed by 40%.']},
- blossom:{edge:['PETAL CADENCE','Accelerates cooldown recovery by 30%.'],aura:['BLOSSOM GALE','Increases movement speed by 40%.']},
- rust:{edge:['CORROSION CYCLE','Accelerates cooldown recovery by 30%.'],aura:['SCRAP SURGE','Increases movement speed by 40%.']},
- projection:{edge:['FRAME RECYCLE','Accelerates cooldown recovery by 30%.'],aura:['PHANTOM STEP','Increases movement speed by 40%.']},
- abyssal:{edge:['TIDAL RECURRENCE','Accelerates cooldown recovery by 30%.'],aura:['DEEP CURRENT','Increases movement speed by 40%.']},
- gravebeat:{edge:['BEAT RECYCLE','Accelerates cooldown recovery by 30%.'],aura:['TEMPO RUSH','Increases movement speed by 40%.']},
-insecthashira:{edge:['SCALE DUST','Accelerates cooldown recovery by 30%.'],aura:['BUTTERFLY WINGS','Increases movement speed by 40%.']},
- shadow:{edge:['SHADOW RECYCLE','Accelerates cooldown recovery by 30%.'],aura:['UMBRAL DRIFT','Increases movement speed by 40%.']},
- pride:{edge:['ROYAL CADENCE','Accelerates cooldown recovery by 30%.'],aura:["LION'S STRIDE",'Increases movement speed by 40%.']}
+ default:{edge:['PHASE CIRCUIT','Accelerates cooldown recovery by 20%.'],aura:['ORBITAL THRUST','Increases movement speed by 25%.'],rampart:['AEGIS FIELD','Take 18% less damage and gain +40 max HP.'],fury:['SURGE STRIKE','Deal +20% damage.']},
+ plasma:{edge:['RAPID RECAST','Accelerates cooldown recovery by 20%.'],aura:['VIOLET SURGE','Increases movement speed by 25%.'],rampart:['ION PLATING','Take 18% less damage and gain +40 max HP.'],fury:['ARC OVERDRIVE','Deal +20% damage.']},
+ solar:{edge:['SUNFIRE RHYTHM','Accelerates cooldown recovery by 20%.'],aura:['SOLAR FLIGHT','Increases movement speed by 25%.'],rampart:['CORONA SHELL','Take 18% less damage and gain +40 max HP.'],fury:['FLARE BURST','Deal +20% damage.']},
+ void:{edge:['RIFT RECURRENCE','Accelerates cooldown recovery by 20%.'],aura:['GRAVITY WAKE','Increases movement speed by 25%.'],rampart:['EVENT SHROUD','Take 18% less damage and gain +40 max HP.'],fury:['SINGULARITY EDGE','Deal +20% damage.']},
+ verdant:{edge:['LIFEBLOOM CYCLE','Accelerates cooldown recovery by 20%.'],aura:['ROOTSPRINT','Increases movement speed by 25%.'],rampart:['BARKSKIN','Take 18% less damage and gain +40 max HP.'],fury:['THORN VOLLEY','Deal +20% damage.']},
+ prism:{edge:['PRISMATIC TEMPO','Accelerates cooldown recovery by 20%.'],aura:['SPECTRUM SHIFT','Increases movement speed by 25%.'],rampart:['REFRACTIVE SHELL','Take 18% less damage and gain +40 max HP.'],fury:['SPECTRUM LANCE','Deal +20% damage.']},
+ frost:{edge:['GLACIAL TEMPO','Accelerates cooldown recovery by 20%.'],aura:['BLIZZARD GLIDE','Increases movement speed by 25%.'],rampart:['GLACIER HIDE','Take 18% less damage and gain +40 max HP.'],fury:['FROSTBITE EDGE','Deal +20% damage.']},
+ thunder:{edge:['STORM CYCLE','Accelerates cooldown recovery by 20%.'],aura:['LIGHTNING STEP','Increases movement speed by 25%.'],rampart:['STORM MANTLE','Take 18% less damage and gain +40 max HP.'],fury:['VOLT OVERLOAD','Deal +20% damage.']},
+ inferno:{edge:['EMBER RHYTHM','Accelerates cooldown recovery by 20%.'],aura:['CINDER RUSH','Increases movement speed by 25%.'],rampart:['CINDER PLATING','Take 18% less damage and gain +40 max HP.'],fury:['BLAZE FURY','Deal +20% damage.']},
+ toxic:{edge:['VENOM CYCLE','Accelerates cooldown recovery by 20%.'],aura:['MIASMA FLOW','Increases movement speed by 25%.'],rampart:['MIASMA VEIL','Take 18% less damage and gain +40 max HP.'],fury:['VENOM BITE','Deal +20% damage.']},
+ chrono:{edge:['TIME DILATION','Accelerates cooldown recovery by 20%.'],aura:['CHRONO SHIFT','Increases movement speed by 25%.'],rampart:['STASIS SHELL','Take 18% less damage and gain +40 max HP.'],fury:['PARADOX STRIKE','Deal +20% damage.']},
+ blossom:{edge:['PETAL CADENCE','Accelerates cooldown recovery by 20%.'],aura:['BLOSSOM GALE','Increases movement speed by 25%.'],rampart:['PETAL WARD','Take 18% less damage and gain +40 max HP.'],fury:['BLOOM BARRAGE','Deal +20% damage.']},
+ rust:{edge:['CORROSION CYCLE','Accelerates cooldown recovery by 20%.'],aura:['SCRAP SURGE','Increases movement speed by 25%.'],rampart:['SCRAP ARMOR','Take 18% less damage and gain +40 max HP.'],fury:['IRON HAMMER','Deal +20% damage.']},
+ projection:{edge:['FRAME RECYCLE','Accelerates cooldown recovery by 20%.'],aura:['PHANTOM STEP','Increases movement speed by 25%.'],rampart:['FRAME WARD','Take 18% less damage and gain +40 max HP.'],fury:['SHATTER EDGE','Deal +20% damage.']},
+ abyssal:{edge:['TIDAL RECURRENCE','Accelerates cooldown recovery by 20%.'],aura:['DEEP CURRENT','Increases movement speed by 25%.'],rampart:['ABYSSAL HIDE','Take 18% less damage and gain +40 max HP.'],fury:['LEVIATHAN FANG','Deal +20% damage.']},
+ gravebeat:{edge:['BEAT RECYCLE','Accelerates cooldown recovery by 20%.'],aura:['TEMPO RUSH','Increases movement speed by 25%.'],rampart:['REQUIEM WARD','Take 18% less damage and gain +40 max HP.'],fury:['CRESCENDO','Deal +20% damage.']},
+insecthashira:{edge:['SCALE DUST','Accelerates cooldown recovery by 20%.'],aura:['BUTTERFLY WINGS','Increases movement speed by 25%.'],rampart:['CHITIN SHELL','Take 18% less damage and gain +40 max HP.'],fury:['STINGER EDGE','Deal +20% damage.']},
+ shadow:{edge:['SHADOW RECYCLE','Accelerates cooldown recovery by 20%.'],aura:['UMBRAL DRIFT','Increases movement speed by 25%.'],rampart:['UMBRAL VEIL','Take 18% less damage and gain +40 max HP.'],fury:['NIGHT REAPER','Deal +20% damage.']},
+ pride:{edge:['ROYAL CADENCE','Accelerates cooldown recovery by 20%.'],aura:["LION'S STRIDE",'Increases movement speed by 25%.'],rampart:['ROYAL AEGIS','Take 18% less damage and gain +40 max HP.'],fury:["LION'S FANG",'Deal +20% damage.']},
+ eclipse:{edge:['CURSED CADENCE','Accelerates cooldown recovery by 20%.'],aura:['BLOODSTEP','Increases movement speed by 25%.'],rampart:['CURSED SHELL','Take 18% less damage and gain +40 max HP.'],fury:['DISMANTLE EDGE','Deal +20% damage.']}
 }
-function skinTreeNodeName(skinId,node){if(node.id==='apex')return (APEX_PASSIVES[skinId]||{}).name||node.name;let path=SKIN_TREE_PATHS[skinId]&&SKIN_TREE_PATHS[skinId][node.id];return path?path[0]:node.name}
-function skinTreeNodeDesc(skinId,node){if(node.id==='apex')return ((APEX_PASSIVES[skinId]||{}).desc||node.desc)+' · +5% damage.';let path=SKIN_TREE_PATHS[skinId]&&SKIN_TREE_PATHS[skinId][node.id];return path?path[1]:node.desc}
+function skinTreeNodeName(skinId,node){if(APEX_KEYS.includes(node.id)){let p=APEX_PASSIVES[skinId]&&APEX_PASSIVES[skinId][node.id];return (p&&p.name)||node.name}let path=SKIN_TREE_PATHS[skinId]&&SKIN_TREE_PATHS[skinId][node.id];return path?path[0]:node.name}
+function skinTreeNodeDesc(skinId,node){if(APEX_KEYS.includes(node.id)){let p=APEX_PASSIVES[skinId]&&APEX_PASSIVES[skinId][node.id];return ((p&&p.desc)||node.desc)+' · +5% damage.'}let path=SKIN_TREE_PATHS[skinId]&&SKIN_TREE_PATHS[skinId][node.id];return path?path[1]:node.desc}
 function hasApex(skinId=equippedSkin){return !!APEX_PASSIVES[skinId]&&nodeBought(skinId,'apex')}
 function meleeSkinBonus(skinId=equippedSkin){return skinId==='plasma'?7+(hasApex(skinId)?5:0):0}
-function hasEdge(skinId=equippedSkin){return skinId!=='eclipse'&&skinId!=='pride'&&skinId!=='shadow'&&nodeBought(skinId,'edge')}
-function hasAura(skinId=equippedSkin){return skinId!=='eclipse'&&skinId!=='pride'&&skinId!=='shadow'&&nodeBought(skinId,'aura')}
-function cdMul(){return hasEdge()?1/0.7:1}              // EDGE: -30% cooldown reduction
-function speedMul(){let m=(hasAura()?1.4:1)*(equippedSkin==='prism'&&hasApex('prism')?1.1:1);if(equippedSkin==='projection')m*=(1+selfProjectionStacks*.2);if(equippedSkin==='gravebeat'&&graveMusicaHaste>0)m*=2;return m} // Skin path speed and Prism APEX
-function hasCoreBoost(skinId=equippedSkin){return skinId!=='eclipse'&&skinId!=='pride'&&skinId!=='shadow'&&nodeBought(skinId,'core')}
+function hasEdge(skinId=equippedSkin){return nodeBought(skinId,'edge')}
+function hasAura(skinId=equippedSkin){return nodeBought(skinId,'aura')}
+function hasRampart(skinId=equippedSkin){return nodeBought(skinId,'rampart')}
+function hasFury(skinId=equippedSkin){return nodeBought(skinId,'fury')}
+function cdMul(){return (hasEdge()?1/0.8:1)*(1-Math.min(.6,apexMod('cd')))}              // FLUX: -20% cooldowns; APEX passives may add more
+function speedMul(){let m=(hasAura()?1.25:1)*(1+apexMod('spd'))*(equippedSkin==='prism'&&hasApex('prism')?1.1:1);if(equippedSkin==='projection')m*=(1+selfProjectionStacks*.2);if(equippedSkin==='gravebeat'&&graveMusicaHaste>0)m*=2;return m} // DRIFT +25%, APEX speed mods, Prism APEX
+function hasCoreBoost(skinId=equippedSkin){return nodeBought(skinId,'core')}
 function nodeUnlocked(skinId,node){return node.req.every(r=>nodeBought(skinId,r))&&(!node.reqAny||!node.reqAny.length||node.reqAny.some(r=>nodeBought(skinId,r)))}
-function skinMaxed(skinId){if(!ownedSkins.includes(skinId)||skinId==='eclipse'||skinId==='pride'||skinId==='shadow'||skinId==='insecthashira')return false;let core=nodeBought(skinId,'core'),path=nodeBought(skinId,'edge')||nodeBought(skinId,'aura'),apex=nodeBought(skinId,'apex');return core&&path&&apex}
-function isFullyMaxed(){let pool=Object.keys(skinData).filter(id=>id!=='eclipse'&&id!=='pride'&&id!=='shadow');return pool.every(id=>ownedSkins.includes(id))&&pool.every(id=>skinMaxed(id))}
-function buySkinNode(skinId,nodeId){let node=SKIN_TREE_NODES.find(n=>n.id===nodeId);if(!node||!ownedSkins.includes(skinId)||skinId==='eclipse'||skinId==='pride'||skinId==='shadow'||skinId==='insecthashira')return;
+function skinMaxed(skinId){if(!ownedSkins.includes(skinId))return false;let core=nodeBought(skinId,'core'),path=SKIN_TREE_BRANCH_IDS.some(b=>nodeBought(skinId,b)),apex=APEX_KEYS.some(k=>nodeBought(skinId,k));return core&&path&&apex}
+function rarityFullyMaxed(rarity){let ids=Object.keys(skinData).filter(id=>skillTreeRarity(id)===rarity);return ids.length>0&&ids.every(id=>ownedSkins.includes(id)&&skinMaxed(id))}
+function isFullyMaxed(){let pool=Object.keys(skinData);return pool.every(id=>ownedSkins.includes(id))&&pool.every(id=>skinMaxed(id))}
+function buySkinNode(skinId,nodeId){let node=SKIN_TREE_NODES.find(n=>n.id===nodeId);if(!node||!ownedSkins.includes(skinId))return;
  if(!skinUpgrades[skinId])skinUpgrades[skinId]={};if(nodeBought(skinId,nodeId))return;if(!nodeUnlocked(skinId,node)){toast('UNLOCK PRIOR NODES FIRST');return}
- if(nodeId==='edge'&&nodeBought(skinId,'aura')){toast('CHOOSE ONE PATH · '+skinTreeNodeName(skinId,SKIN_TREE_NODES.find(n=>n.id==='edge'))+' OR '+skinTreeNodeName(skinId,SKIN_TREE_NODES.find(n=>n.id==='aura')));return}
- if(nodeId==='aura'&&nodeBought(skinId,'edge')){toast('CHOOSE ONE PATH · '+skinTreeNodeName(skinId,SKIN_TREE_NODES.find(n=>n.id==='edge'))+' OR '+skinTreeNodeName(skinId,SKIN_TREE_NODES.find(n=>n.id==='aura')));return}
- let rar=SHARD_RARITIES.includes(skinRarity[skinId])?skinRarity[skinId]:'Common';if((shards[rar]||0)<node.cost){toast('NOT ENOUGH '+SHARD_NAME[rar].toUpperCase());return}shards[rar]-=node.cost;skinUpgrades[skinId][nodeId]=true;if(!skinUpgradeCosts[skinId])skinUpgradeCosts[skinId]={};skinUpgradeCosts[skinId][nodeId]=node.cost;saveShards();saveSkinUpgrades();saveSkinUpgradeCosts();toast(skinTreeNodeName(skinId,node)+' UNLOCKED');renderSkinTree();if(typeof renderSkinInfo==='function')renderSkinInfo()}
-function resetSkinTree(skinId){if(!ownedSkins.includes(skinId)||skinId==='eclipse'||skinId==='pride'||skinId==='shadow'||skinId==='insecthashira')return;
+ if(SKIN_TREE_BRANCH_IDS.includes(nodeId)){let ownedBranch=SKIN_TREE_BRANCH_IDS.find(b=>b!==nodeId&&nodeBought(skinId,b));if(ownedBranch){toast('CHOOSE ONE PATH \u00b7 '+skinTreeNodeName(skinId,SKIN_TREE_NODES.find(n=>n.id===ownedBranch))+' ALREADY CHOSEN');return}}
+ if(APEX_KEYS.includes(nodeId)){let ownedApex=APEX_KEYS.find(a=>a!==nodeId&&nodeBought(skinId,a));if(ownedApex){toast('CHOOSE ONE APEX \u00b7 '+skinTreeNodeName(skinId,SKIN_TREE_NODES.find(n=>n.id===ownedApex)).toUpperCase()+' ALREADY CHOSEN');return}}
+ let rar=skillTreeRarity(skinId),cost=shardNodeCost(skinId,node);if((shards[rar]||0)<cost){toast('NOT ENOUGH '+SHARD_NAME[rar].toUpperCase());return}shards[rar]-=cost;skinUpgrades[skinId][nodeId]=true;if(!skinUpgradeCosts[skinId])skinUpgradeCosts[skinId]={};skinUpgradeCosts[skinId][nodeId]=cost;saveShards();saveSkinUpgrades();saveSkinUpgradeCosts();toast(skinTreeNodeName(skinId,node)+' UNLOCKED');renderSkinTree();if(typeof renderSkinInfo==='function')renderSkinInfo()}
+function resetSkinTree(skinId){if(!ownedSkins.includes(skinId))return;
  if(coins<200){toast('NOT ENOUGH COINS · NEED 200');return}
  let any=Object.keys(skinUpgrades[skinId]||{}).length>0;if(!any){toast('NOTHING TO RESET');return}
  coins-=200;saveEconomy();
  // refund every Cosmic Shard spent unlocking this skin's tree, back into the matching rarity type
- let rar=SHARD_RARITIES.includes(skinRarity[skinId])?skinRarity[skinId]:'Common',refund=0;
- for(let n of SKIN_TREE_NODES)if(nodeBought(skinId,n.id))refund+=(skinUpgradeCosts[skinId]&&skinUpgradeCosts[skinId][n.id])||n.cost;
+ let rar=skillTreeRarity(skinId),refund=0;
+ for(let n of SKIN_TREE_NODES)if(nodeBought(skinId,n.id))refund+=(skinUpgradeCosts[skinId]&&skinUpgradeCosts[skinId][n.id])||shardNodeCost(skinId,n);
  if(refund>0){shards[rar]=(shards[rar]||0)+refund;saveShards()}
  skinUpgrades[skinId]={};delete skinUpgradeCosts[skinId];saveSkinUpgrades();saveSkinUpgradeCosts();toast('SKILL TREE RESET · -200 ◈'+(refund?' · +'+refund+' '+SHARD_NAME[rar].toUpperCase():''));renderSkinTree();if(typeof renderSkinInfo==='function')renderSkinInfo()}
-function renderSkinTree(){let box=$('skinTree');if(!box)return;let id=skinTreeSkin||(typeof selSkin!=='undefined'?selSkin:equippedSkin);if(id==='projection'){box.style.display='none';return;}let owned=ownedSkins.includes(id);
- if(id==='eclipse'||id==='pride'||id==='shadow'||id==='insecthashira'){box.innerHTML='';box.style.display='none';let wrap=box.closest('.spbox.skintree');if(wrap)wrap.style.display='none';return}box.style.display='';let wrap=box.closest('.spbox.skintree');if(wrap)wrap.style.display='';
- let nodes=SKIN_TREE_NODES,rar=SHARD_RARITIES.includes(skinRarity[id])?skinRarity[id]:'Common';let html='<div class="treehead">✦ SKILL TREE · '+((skinData[id]||{}).name||id).toUpperCase()+' · '+shardTotal()+' COSMIC SHARDS</div><div class="treenote">Each duplicate gives 1 '+SHARD_NAME[rar].toUpperCase()+'. APEX costs 20.</div>';
- if(!owned){html+='<div class="treenode locked"><b>🔒 LOCKED</b><small>Pull this skin in Gacha to unlock its tree.</small></div>'}
- else{let tiers=[['core'],['edge','aura'],['apex']];
-  for(let row=0;row<tiers.length;row++){html+='<div class="treetier">';
-   for(let nid of tiers[row]){let n=nodes.find(x=>x.id===nid);if(!n)continue;let bought=nodeBought(id,n.id),unlocked=nodeUnlocked(id,n),cls='treenode'+(bought?' bought':unlocked?' open':' locked'),nodeName=skinTreeNodeName(id,n),nodeDesc=skinTreeNodeDesc(id,n);
-     html+='<div class="'+cls+'"><div class="treeconnector"></div><b>'+nodeName+'</b><small>'+nodeDesc+'</small><div class="treecost">'+(bought?'✓ UNLOCKED':'✦ '+n.cost)+'</div>'+(bought?'':'<button class="treebuy" '+(unlocked&&(shards[rar]||0)>=n.cost?'':'disabled')+' onclick="window.__buySkinNode(\''+id+'\',\''+n.id+'\')">'+(unlocked?'UNLOCK':'LOCKED')+'</button>')+'</div>';}
-   html+='</div>'}}
- if(owned&&Object.keys(skinUpgrades[id]||{}).length){html+='<button class="treebuy resettree" onclick="window.__resetSkinTree(\''+id+'\')">RESET TREE · 200 ◈ · REFUNDS SHARDS</button>'}
+function skillTreeSkinIds(){let out=[],pool=(typeof GACHA_POOL!=='undefined'?GACHA_POOL:[]);for(let g of pool)for(let id of (g[2]||[]))if(skinData[id]&&!out.includes(id))out.push(id);for(let id of Object.keys(skinData))if(!out.includes(id))out.push(id);let rank=id=>{let i=SHARD_RARITIES.indexOf(skillTreeRarity(id));return i<0?SHARD_RARITIES.length:i};return out.map((id,i)=>({id,i})).sort((a,b)=>rank(a.id)-rank(b.id)||a.i-b.i).map(o=>o.id)}
+// Each skin's tree spends shards of its own gacha rarity: Common through Mythic, then Exclusive and Secret.
+function skillTreeRarity(skinId){let r=skinRarity[skinId];return SHARD_RARITIES.includes(r)?r:'Common'}
+function skillTreeProgress(skinId){let n=0;if(nodeBought(skinId,'core'))n++;if(SKIN_TREE_BRANCH_IDS.some(b=>nodeBought(skinId,b)))n++;if(APEX_KEYS.some(k=>nodeBought(skinId,k)))n++;return n}
+function renderSkillTreeList(){let list=$('stList');if(!list)return;list.innerHTML='';let sel=stSkin||(typeof selSkin!=='undefined'?selSkin:equippedSkin),curRar=null;
+ for(let id of skillTreeSkinIds()){let sk=skinData[id],rar=skillTreeRarity(id);if(rar!==curRar){curRar=rar;let h=document.createElement('div');h.className='stgroup';h.style.color=(typeof RARITY_COLOR!=='undefined'&&RARITY_COLOR[rar])||'#9fefff';h.textContent=rar.toUpperCase();list.appendChild(h)}
+  let owned=ownedSkins.includes(id),prog=skillTreeProgress(id),maxed=prog>=3,card=document.createElement('button');card.type='button';card.className='stcard'+(id===sel?' on':'')+(owned?'':' unowned');card.style.setProperty('--c',sk.color);card.style.setProperty('--g',sk.glow||sk.color);card.dataset.skin=id;
+  card.innerHTML='<span class="storb" style="background:radial-gradient(circle at 35% 30%,#fff,'+sk.color+' 30%,'+(sk.glow||sk.color)+')"></span><span class="stmeta"><strong style="color:'+sk.color+'">'+sk.name+'</strong><small>'+(owned?'OWNED':'\uD83D\uDD12 LOCKED')+(equippedSkin===id?' \u00b7 EQUIPPED':'')+'</small></span><span class="stgo">'+(owned?'\u203a':'\uD83D\uDD12')+'</span>';
+  card.onclick=()=>{stSkin=id;renderSkillTreeList();renderSkinTree()};list.appendChild(card)}}
+function renderSkinTree(){let box=$('stPanel')||$('skinTree');if(!box)return;let id=stSkin||skinTreeSkin||(typeof selSkin!=='undefined'?selSkin:equippedSkin);if(!id){box.innerHTML='<div class="stlocked"><b>NO SKILL TREE</b><small>This character has no individual skill tree.</small></div>';return}
+ let sk=skinData[id]||{name:id,color:'#42ddff',glow:'#00cfff'},owned=ownedSkins.includes(id),rar=skillTreeRarity(id),prog=skillTreeProgress(id),maxed=prog>=3,glow=sk.glow||sk.color;
+ box.style.setProperty('--c',sk.color);box.style.setProperty('--g',glow);
+ if($('stList'))renderSkillTreeList();
+ let rc=(typeof RARITY_COLOR!=='undefined'&&RARITY_COLOR[rar])||'#c3d4e6';
+ let html='<div class="sthead"><div class="stheadorb" style="background:radial-gradient(circle at 35% 28%,#fff,'+sk.color+' 34%,'+glow+');box-shadow:0 0 26px '+glow+'99"></div><div class="stheadtxt"><div class="stheadeyebrow">INDIVIDUAL SKILL TREE</div><div class="stheadname" style="color:'+sk.color+'">'+sk.name+'</div></div></div>';
+ if(!owned){html+='<div class="stlocked"><b>\uD83D\uDD12 '+sk.name.toUpperCase()+' IS LOCKED</b><small>Pull '+sk.name+' in Gacha to unlock its individual skill tree.</small><button class="treebuy stgopull" type="button" onclick="window.__stGoGacha()">GO TO GACHA</button></div>'}
+ else{let rows=[['core'],SKIN_TREE_BRANCH_IDS.slice(),APEX_KEYS.slice()],labels=['TIER I \u00b7 CORE','TIER II \u00b7 CHOOSE ONE OF 4 BRANCHES','TIER III \u00b7 CHOOSE ONE OF 3 APEX PASSIVES'],nodes=SKIN_TREE_NODES;
+  for(let r=0;r<rows.length;r++){html+='<div class="sttierlabel"><span>'+labels[r]+'</span></div><div class="treetier'+(r===1?' branches':'')+'">';
+   for(let nid of rows[r]){let n=nodes.find(x=>x.id===nid);if(!n)continue;let bought=nodeBought(id,n.id),unlocked=nodeUnlocked(id,n),branchLocked=SKIN_TREE_BRANCH_IDS.includes(nid)&&SKIN_TREE_BRANCH_IDS.some(b=>b!==nid&&nodeBought(id,b)),apexLocked=APEX_KEYS.includes(nid)&&APEX_KEYS.some(a=>a!==nid&&nodeBought(id,a)),pathLocked=branchLocked||apexLocked,cls='treenode'+(bought?' bought':unlocked&&!pathLocked?' open':' locked'),nm=skinTreeNodeName(id,n),ds=skinTreeNodeDesc(id,n),cost=shardNodeCost(id,n),canBuy=unlocked&&!pathLocked&&!bought&&(shards[rar]||0)>=cost;
+    html+='<div class="'+cls+'"><b>'+nm+'</b><small>'+ds+'</small><div class="treecost">'+(bought?'\u2713 UNLOCKED':pathLocked?(branchLocked?'PATH LOCKED':'APEX LOCKED'):unlocked?'\u2726 '+cost:'\uD83D\uDD12 LOCKED')+'</div>'+(bought?'':'<button class="treebuy" type="button" '+(canBuy?'':'disabled')+' onclick="window.__buySkinNode(\''+id+'\',\''+n.id+'\')">'+(unlocked&&!pathLocked?'UNLOCK':'LOCKED')+'</button>')+'</div>'}
+   html+='</div>'}
+  if(Object.keys(skinUpgrades[id]||{}).length)html+='<button class="treebuy resettree" type="button" onclick="window.__resetSkinTree(\''+id+'\')">RESET TREE \u00b7 200 \u25c8 \u00b7 REFUNDS SHARDS</button>'}
  box.innerHTML=html}
-let skinTreeSkin=null;window.__buySkinNode=buySkinNode;window.__resetSkinTree=resetSkinTree;
+function openSkillTrees(from,preselect){stSkillReturn=from||'menu';let ids=skillTreeSkinIds();if(preselect&&ids.includes(preselect))stSkin=preselect;if(!stSkin||!ids.includes(stSkin))stSkin=(typeof selSkin!=='undefined'&&ids.includes(selSkin))?selSkin:(ids.includes(equippedSkin)?equippedSkin:ids[0]);renderSkillTreeList();renderSkinTree();updateShardLabels();show('skilltrees')}
+window.__stGoGacha=()=>{openSkins()};
+let stSkillReturn='menu',stSkin=null,skinTreeSkin=null;window.__buySkinNode=buySkinNode;window.__resetSkinTree=resetSkinTree;
 let legendaryPity=readNum('neonOrbitLegendaryPity',0,0,999),mythicPity=readNum('neonOrbitMythicPity',0,0,999),secretPity=readNum('neonOrbitSecretPity',0,0,999);
 function saveSkinPity(){localStorage.setItem('neonOrbitLegendaryPity',String(legendaryPity));localStorage.setItem('neonOrbitMythicPity',String(mythicPity));localStorage.setItem('neonOrbitSecretPity',String(secretPity));
  let lg=Math.max(0,50-legendaryPity),mg=Math.max(0,100-mythicPity),sg=Math.max(0,300-secretPity),sp=clamp(secretPity/300*100,0,100),lp=clamp(legendaryPity/50*100,0,100),mp=clamp(mythicPity/100*100,0,100);
@@ -345,7 +476,7 @@ function savePullCount(){localStorage.setItem('neonOrbitPullCount',String(skinPu
 function updatePullButtons(){let left=pullsLeftDiscount();let b1=$('pullSkinBtn');if(b1){let c=pullCost(1);b1.innerHTML='✦ &nbsp;PULL ×1<br><span class="pcost">'+c+' COINS</span>'+(left>0?'<span class="pbadge">80% OFF</span>':'');b1.disabled=coins<c;}let b10=$('pull10Btn');if(b10){let c=pullCost(10),disc=Math.max(0,PULL_COST*10-c);b10.innerHTML='✦ &nbsp;PULL ×10<br><span class="pcost">'+c+' COINS</span>'+(disc>0?'<span class="pbadge">'+(left>=10?'80% OFF':Math.round(disc/(PULL_COST*10)*100)+'% OFF')+'</span>':'');b10.disabled=coins<c;}let pr=$('pullRateNote');if(pr)pr.textContent=left>0?('NEW PLAYER OFFER: '+left+' DISCOUNTED PULL'+(left===1?'':'S')+' LEFT (80% OFF)'):'STANDARD RATES';}
 function updatePullAgainButton(){updatePullButtons();}
 function repeatLastPull(){if(lastPullCount===10)pullSkin10();else if(lastPullCount===1)pullSkin()}
-function rollSkinPull(){legendaryPity++;mythicPity++;secretPity++;skinPullCount++;let id,accurateDescensionHit=accurateDescensionTarget(),accurateDelivered=false;if(secretPity>=SECRET_PITY){let secret=GACHA_POOL.find(g=>g[0]==='Secret');let sids=secret[2];id=accurateDescensionHit&&skinRarity[accurateDescensionHit]==='Secret'?accurateDescensionHit:sids[Math.floor(Math.random()*sids.length)];accurateDelivered=id===accurateDescensionHit;secretPity=0}else if(mythicPity>=MYTHIC_PITY){let mythic=GACHA_POOL.find(g=>g[0]==='Mythic');let ids=mythic[2];id=accurateDescensionHit&&skinRarity[accurateDescensionHit]==='Mythic'?accurateDescensionHit:ids[Math.floor(Math.random()*ids.length)];accurateDelivered=id===accurateDescensionHit}else if(legendaryPity>=LEGENDARY_PITY){let legendary=GACHA_POOL.find(g=>g[0]==='Legendary');let ids=legendary[2];id=accurateDescensionHit&&skinRarity[accurateDescensionHit]==='Legendary'?accurateDescensionHit:ids[Math.floor(Math.random()*ids.length)];accurateDelivered=id===accurateDescensionHit}else{let roll=Math.random()*GACHA_TOTAL,chosen=null;for(let g of GACHA_POOL){roll-=g[1];if(roll<=0){chosen=g;break}}chosen=chosen||GACHA_POOL[0];let ids=chosen[2];id=ids[Math.floor(Math.random()*ids.length)]}if(accurateDelivered){accurateDescension.targetId='';saveAccurateDescension();}let skin=skinData[id],rarity=skinRarity[id],duplicate=ownedSkins.includes(id),msg,tst,gain='',shard=false;if(rarity==='Mythic'){mythicPity=0;legendaryPity=0}else if(rarity==='Legendary'){legendaryPity=0}else if(rarity==='Secret'){secretPity=0}if(duplicate){if(rarity==='Secret'||isFullyMaxed()){let refund=rarityRefund[rarity]||10;coins+=refund;gain='+'+refund+' COINS';msg='DUPLICATE '+rarity.toUpperCase()+': '+skin.name+' · '+refund+' COINS REFUNDED';tst='DUPLICATE · +'+refund+' COINS'}else{let sname=SHARD_NAME[rarity]||'Common Shard',rk=SHARD_RARITIES.includes(rarity)?rarity:'Common';shards[rk]=(shards[rk]||0)+1;shard=true;gain='+1 '+sname.toUpperCase();msg='DUPLICATE '+rarity.toUpperCase()+': '+skin.name+' · +1 '+sname.toUpperCase()+' · saved for skill trees';tst='DUPLICATE · +1 '+sname.toUpperCase()}}else{ownedSkins.push(id);if(!newSkins.includes(id))newSkins.push(id);skinBadgeSeen=false;msg='NEW '+rarity.toUpperCase()+' SKIN: '+skin.name+'! Equip it in Skin Selection.';tst='NEW '+rarity.toUpperCase()+' · '+skin.name.toUpperCase()}return{id,rarity,duplicate,msg,tst,gain,shard,accurate:accurateDelivered}}
+function rollSkinPull(){legendaryPity++;mythicPity++;secretPity++;skinPullCount++;let id,accurateDescensionHit=accurateDescensionTarget(),accurateDelivered=false;if(secretPity>=SECRET_PITY){let secret=GACHA_POOL.find(g=>g[0]==='Secret');let sids=secret[2];id=accurateDescensionHit&&skinRarity[accurateDescensionHit]==='Secret'?accurateDescensionHit:sids[Math.floor(Math.random()*sids.length)];accurateDelivered=id===accurateDescensionHit;secretPity=0}else if(mythicPity>=MYTHIC_PITY){let mythic=GACHA_POOL.find(g=>g[0]==='Mythic');let ids=mythic[2];id=accurateDescensionHit&&skinRarity[accurateDescensionHit]==='Mythic'?accurateDescensionHit:ids[Math.floor(Math.random()*ids.length)];accurateDelivered=id===accurateDescensionHit}else if(legendaryPity>=LEGENDARY_PITY){let legendary=GACHA_POOL.find(g=>g[0]==='Legendary');let ids=legendary[2];id=accurateDescensionHit&&skinRarity[accurateDescensionHit]==='Legendary'?accurateDescensionHit:ids[Math.floor(Math.random()*ids.length)];accurateDelivered=id===accurateDescensionHit}else{let roll=Math.random()*GACHA_TOTAL,chosen=null;for(let g of GACHA_POOL){roll-=g[1];if(roll<=0){chosen=g;break}}chosen=chosen||GACHA_POOL[0];let ids=chosen[2];id=ids[Math.floor(Math.random()*ids.length)]}if(accurateDelivered){accurateDescension.targetId='';saveAccurateDescension();}let skin=skinData[id],rarity=skinRarity[id],duplicate=ownedSkins.includes(id),msg,tst,gain='',shard=false;if(rarity==='Mythic'){mythicPity=0;legendaryPity=0}else if(rarity==='Legendary'){legendaryPity=0}else if(rarity==='Secret'){secretPity=0}if(duplicate){let sname=SHARD_NAME[rarity]||'Common Shard',rk=SHARD_RARITIES.includes(rarity)?rarity:'Common';if(rarity==='Secret'&&!rarityFullyMaxed('Secret')){let n=SECRET_DUP_SHARDS_MIN+Math.floor(Math.random()*(SECRET_DUP_SHARDS_MAX-SECRET_DUP_SHARDS_MIN+1));shards.Secret=(shards.Secret||0)+n;shard=true;gain='+'+n+' SECRET SHARDS';msg='DUPLICATE SECRET: '+skin.name+' · +'+n+' SECRET SHARDS · saved for skill trees';tst='DUPLICATE · +'+n+' SECRET SHARDS'}else if(rarityFullyMaxed(rk)){let refund=rarityRefund[rk]||10;coins+=refund;gain='+'+refund+' COINS';msg='DUPLICATE '+rarity.toUpperCase()+': '+skin.name+' · '+refund+' COINS REFUNDED';tst='DUPLICATE · +'+refund+' COINS'}else{shards[rk]=(shards[rk]||0)+1;shard=true;gain='+1 '+sname.toUpperCase();msg='DUPLICATE '+rarity.toUpperCase()+': '+skin.name+' · +1 '+sname.toUpperCase()+' · saved for skill trees';tst='DUPLICATE · +1 '+sname.toUpperCase()}}else{ownedSkins.push(id);if(!newSkins.includes(id))newSkins.push(id);skinBadgeSeen=false;msg='NEW '+rarity.toUpperCase()+' SKIN: '+skin.name+'! Equip it in Skin Selection.';tst='NEW '+rarity.toUpperCase()+' · '+skin.name.toUpperCase()}return{id,rarity,duplicate,msg,tst,gain,shard,accurate:accurateDelivered}}
 function savePullState(){savePullCount();saveShards();saveNewSkins();saveSkinPity();saveSkins();saveEconomy();renderSkins();updatePullButtons();}
 function pullSkin(){let cost=pullCost(1);if(coins<cost){toast('NOT ENOUGH COINS · NEED '+cost);return}lastPullCount=1;coins-=cost;let r=rollSkinPull();$('skinResult').textContent=r.msg;$('skinResult').dataset.locked='1';toast(r.tst+(pullsLeftDiscount()>0?' · '+pullsLeftDiscount()+' DISCOUNT PULLS LEFT':''));if(r.shard)sfx('shard');savePullState();updatePullAgainButton();summonFx(r.id,r.rarity,r.duplicate)}
 function pullSkin10(){let cost=pullCost(10);if(coins<cost){toast('NOT ENOUGH COINS · NEED '+cost);return}lastPullCount=10;coins-=cost;let res=[];for(let i=0;i<10;i++)res.push(rollSkinPull());let nw=res.filter(r=>!r.duplicate).length;$('skinResult').textContent='×10 SUMMON: '+nw+' NEW · '+(10-nw)+' DUPLICATE'+(pullsLeftDiscount()>0?' · '+pullsLeftDiscount()+' DISCOUNT PULLS LEFT':'');$('skinResult').dataset.locked='1';if(res.some(r=>r.shard))sfx('shard');savePullState();updatePullAgainButton();let RI=['Common','Rare','Epic','Legendary','Mythic','Secret'],best=res[0];for(let r of res){if(RI.indexOf(r.rarity)>RI.indexOf(best.rarity))best=r}summonFx(best.id,best.rarity,best.duplicate,{onClose:()=>showPullSummary(res)})}
@@ -457,7 +588,7 @@ function spawnInfiniteWave(){
   red=enemies.find(e=>!e.shadowAlly)||spawned[0]||red;
   victoryPaid=false;
 }
-let reset=()=>{const S=infKeepSnap();let keep=gameMode==='infinite'&&infiniteWave>1;setWorld(gameMode==='infinite'?infiniteWave%20===0:(stage===103||stage===10||stage>=31&&stage<=40));genObstacles();genWalls();if(!keep){axePassiveStacks=0;axePassiveTimer=0}Object.assign(blue,{x:keep?clamp(blue.x,62,W-62):350,y:keep?clamp(blue.y,62,H-62):H/2,vx:keep?blue.vx:0,vy:keep?blue.vy:0,hp:equippedSkin==='eclipse'?ECL.hp:(hasCoreBoost()?150:100),max:equippedSkin==='eclipse'?ECL.hp:(hasCoreBoost()?150:100),dash:0,dashCd:0,hitFlash:0,trail:[],dashTrail:[]});eclClear();
+let reset=()=>{const S=infKeepSnap();let keep=gameMode==='infinite'&&infiniteWave>1;setWorld(gameMode==='infinite'?infiniteWave%20===0:(stage===103||stage===10||stage>=31&&stage<=40));genObstacles();genWalls();if(!keep){axePassiveStacks=0;axePassiveTimer=0}let hpBase=(equippedSkin==='eclipse'?ECL.hp:100)+(hasCoreBoost()?50:0)+(hasRampart()?40:0)+apexMod('hp');Object.assign(blue,{x:keep?clamp(blue.x,62,W-62):350,y:keep?clamp(blue.y,62,H-62):H/2,vx:keep?blue.vx:0,vy:keep?blue.vy:0,hp:hpBase,max:hpBase,dash:0,dashCd:0,hitFlash:0,trail:[],dashTrail:[]});eclClear();
  let cfg={
   0:{count:3,hp:500,speed:0,aggressive:false,skill:false},
   1:{count:1,hp:50,speed:3.5,aggressive:false,skill:false},
@@ -511,10 +642,11 @@ let reset=()=>{const S=infKeepSnap();let keep=gameMode==='infinite'&&infiniteWav
 function unlockEverything(){
  unlockedStage=LAST_STAGE;localStorage.setItem('neonOrbitUnlocked',String(LAST_STAGE));ch1Clear=true;localStorage.setItem('neonOrbitCh1Clear','1');localStorage.setItem('neonOrbitClr20','1');
  piUnlocked=true;localStorage.setItem('neonOrbitPIUnlocked','1');
- coins=999999;ownedWeapons=['basic','saber','laser','trap','disc','hammer','sunaxe','katana','insectkatana','razor'];equippedWeapon='basic';
+ coins=999999;ownedWeapons=['basic','saber','laser','trap','disc','hammer','sunaxe','katana','insectkatana','razor','needle','coil','seeker','rail'];equippedWeapon='basic';
  ownedSkins=[...new Set([...ownedSkins,...Object.keys(skinData)])];equippedSkin='chrono';
+ for(let k of SHARD_RARITIES)shards[k]=Math.max(shards[k]||0,100);saveShards();
  saveEconomy();saveSkins();renderStages();renderSkins();renderWeapons();
- $('devCodeResult').textContent='ACCESS GRANTED · ALL STAGES, WEAPONS, SKINS AND 999,999 COINS UNLOCKED!';
+ $('devCodeResult').textContent='ACCESS GRANTED · ALL STAGES, WEAPONS, SKINS, 100 OF EVERY SHARD AND 999,999 COINS UNLOCKED!';
  $('devCodeResult').style.color='#70ffbd';$('devPassword').value='';toast('DEVELOPER ACCESS GRANTED');
 }
 function submitDeveloperCode(){
@@ -548,19 +680,19 @@ function submitDeveloperCode(){
 }
 // Erases all progress and settings. Gacha skins (and the equipped one) are kept.
 function resetProgress(){
- for(let k of ['Ch1Clear','Unlocked','Coins','Weapons','Equipped','LegendaryPity','MythicPity','PullCount','MusicVolume','MusicMuted','Quests','QuestClaims','Purchases','PIUnlocked'])localStorage.removeItem('neonOrbit'+k);
- for(let i=1;i<=LAST_STAGE;i++)localStorage.removeItem('neonOrbitClr'+i);localStorage.removeItem('neonOrbitClr101');localStorage.removeItem('neonOrbitClr102');
- stage=1;unlockedStage=1;ch1Clear=false;coins=0;ownedWeapons=['basic'];equippedWeapon='basic';legendaryPity=0;mythicPity=0;secretPity=0;skinPullCount=0;piUnlocked=false;
+ for(let k of ['Ch1Clear','Unlocked','Coins','Weapons','WeaponLevels','Equipped','LegendaryPity','MythicPity','SecretPity','PullCount','Shards','SkinUpgrades','SkinUpgradeCosts','MusicVolume','MusicMuted','Quests','QuestClaims','Purchases','PIUnlocked'])localStorage.removeItem('neonOrbit'+k);
+ for(let i=1;i<=LAST_STAGE;i++)localStorage.removeItem('neonOrbitClr'+i);localStorage.removeItem('neonOrbitClr101');localStorage.removeItem('neonOrbitClr102');localStorage.removeItem('neonOrbitClr103');
+ stage=1;unlockedStage=1;ch1Clear=false;coins=0;ownedWeapons=['basic'];equippedWeapon='basic';weaponLevels={};legendaryPity=0;mythicPity=0;secretPity=0;skinPullCount=0;piUnlocked=false;shards={Common:0,Rare:0,Epic:0,Legendary:0,Mythic:0,Exclusive:0,Secret:0};skinUpgrades={};skinUpgradeCosts={};
  musicVolume=80;musicMuted=false;sfxVolume=80;sfxMuted=false;fx=defaultFx();applyQuality();fpsSetting=60;localStorage.setItem('neonOrbitFX',fx);localStorage.setItem('neonOrbitFPS','60');$('fx').value=fx;$('fps').value='60';$('musicVolume').value=musicVolume;$('musicMute').checked=musicMuted;$('sfxVolume').value=sfxVolume;$('sfxMute').checked=sfxMuted;applyMusicSettings();applySfxSettings();
  $('skinResult').textContent='Every skin has its own colors, aura and combat effects. Duplicate refunds depend on rarity.';
- questData=questDefault();saveQuests();saveEconomy();saveSkins();menu();toast('PROGRESS RESET · SKINS KEPT')}
+ questData=questDefault();saveQuests();saveEconomy();saveSkins();updateShardLabels();menu();toast('PROGRESS RESET · SKINS KEPT · SHARDS & SKILL TREES CLEARED')}
 function resetEverything(){
  if(!confirm('FULL RESET: permanently erase ALL progress, unlocked skins, equipped skin, weapons, coins, pity counters, and settings? The three listed developer codes can be redeemed once again after this reset. This cannot be undone.'))return;
  for(let i=localStorage.length-1;i>=0;i--){let key=localStorage.key(i);if(key&&key.startsWith('neonOrbit')&&!isPersistentLocalKey(key))localStorage.removeItem(key)}
  for(let code of ['TOOMANYFIXES','THEPRIDEUPD','THESHADOWMONARCHUPD'])localStorage.removeItem('neonOrbitRedeem_'+code);
  location.reload();
 }
-function show(id){['menu','playmode','stages','weapons','razorPick','skins','skinsel','devcode','quests','resetConfirm','rates','pause','options','result'].forEach(x=>$(x).style.display=x===id?'flex':'none');if(id==='menu'){updateCoinLabels();updateSkinBadge()}}
+function show(id){['menu','playmode','stages','weapons','razorPick','skins','skinsel','skilltrees','devcode','quests','resetConfirm','rates','pause','options','result'].forEach(x=>$(x).style.display=x===id?'flex':'none');if(id==='menu'){updateCoinLabels();updateSkinBadge()}}
 function hideWaveTimer(){let w=$('waveTimer');if(w)w.style.display='none'}
 
 function hideTrial2Cards(){let el=$('trial2Cards');if(el){el.style.display='none';el.innerHTML='';}}
@@ -641,7 +773,11 @@ const weaponData={
  laser:{name:'Laser Gun',type:'Range',kind:'Projectile',attack:'Laser shot',damage:'9',cooldown:'2s',range:'Long',primary:'Laser shot · 9 damage. Laser Beam · 10 damage per second · 4s duration · 8s cooldown.',skill:'Laser Beam',cost:30},
  trap:{name:'Photon Snare',type:'Range',kind:'Trap',attack:'Trap detonation',damage:'20 AOE',cooldown:'2s',range:'Placed trap',primary:'Place up to 5 traps. Homing Trap makes them chase one enemy for 10s · 20s cooldown.',skill:'Homing Trap',cost:30},
  disc:{name:'Cipher Ring',type:'Range',kind:'Returning disc',attack:'Boomerang disc',damage:'10 per hit',cooldown:'3s',range:'Mid-range',primary:'Pierces once and returns. Scattering Discs: 3 discs for 5s · 10 damage per hit · 15s cooldown.',skill:'Scattering Discs',cost:50},
- razor:{name:'Mono Razors',type:'Melee',kind:'Daggers',attack:'Dual swing',damage:'10 per swing',cooldown:'2s',range:'Close',primary:'Two daggers. Two swings, 10 damage each (0.3s apart). Reflects projectiles and parries well. Parry grants a 1s I-frame (3s CD).',skill:'Flashy Cut - lock + 1s windup - dash through - 5s stun - 5 damage / 0.5s for 5s - up to 3 re-casts - 20s CD',cost:500}
+ razor:{name:'Mono Razors',type:'Melee',kind:'Daggers',attack:'Dual swing',damage:'10 per swing',cooldown:'2s',range:'Close',primary:'Two daggers. Two swings, 10 damage each (0.3s apart). Reflects projectiles and parries well. Parry grants a 1s I-frame (3s CD).',skill:'Flashy Cut - lock + 1s windup - dash through - 5s stun - 5 damage / 0.5s for 5s - up to 3 re-casts - 20s CD',cost:500},
+ needle:{name:'Needle',type:'Melee',kind:'Thread',attack:'Needle Thrust',damage:'20 + bleed',cooldown:'2s',range:'Nearby',primary:'Needle Thrust · fling a string at the nearest enemy in range and dash through it for 20 damage. Marks it Threaded for 10s: 30% slow, can’t heal, and bleeds for 3 damage/s over 5s. Hold J while any enemy is Threaded to unleash Rapid Thrusts (10s cooldown): lock the nearest Threaded enemy and dash through it 6 times for 10 damage per pass. With 3+ enemies Threaded, gain Threaded Surge: 100% crit rate, +150% crit damage and 50% damage reduction for 20s (20s cooldown).',skill:'Binded Thread (K) · 18s cooldown: bind up to 3 enemies (80% slow for 1s), dash through all of them for 35 damage and a 5s stun, then 2s later pull them into a knot for 25 AOE damage.',cost:700},
+  coil:{name:'Arc Coil',type:'Range',kind:'Coil',attack:'Chain Zap',damage:'14 + 8×2 arcs',cooldown:'2s',range:'Mid–Long (520px)',primary:'Chain Zap · bolt the nearest enemy for 14 damage, then arc to up to 2 more within 180px for 8 each. Hit enemies become Charged for 6s; Charged enemies take +15% Arc Coil damage and spark each other for 1 damage/s. 3+ Charged grant Circuit Surge (12s): arcs jump +1 target and deal +50% arc damage.',skill:'Storm Cell (K) · 18s cooldown',cost:700},
+  seeker:{name:'Starfall Seeker',type:'Range',kind:'Seeking',attack:'Seeker Bolt',damage:'12 + marks',cooldown:'2s',range:'Long (560px)',primary:'Seeker Bolt · a slow homing star deals 12 damage and plants a Target mark for 8s (up to 3 marks: +8% damage taken from all sources per mark). 3+ marked enemies grant Full Lock (5s): bolts fire two at a time.',skill:'Salvo (K) · 18s cooldown',cost:700},
+  rail:{name:'Railspike',type:'Range',kind:'Rail',attack:'Rail Shot',damage:'15–45 piercing',cooldown:'2.5s',range:'Line (piercing)',primary:'Hold J to charge up to 1.2s, release to fire a piercing rail beam: 15–45 damage plus a burning line (6 damage/s for 1s). 3+ enemies pierced by one shot triggers Mag Break: refunds 1s CD and releases a 10-damage shockwave.',skill:'Overcharge (K) · 18s cooldown',cost:700}
 };
 const RAZOR_SPECS={
  normal:{
@@ -660,7 +796,16 @@ const RAZOR_SPECS={
  }
 };
 ownedWeapons=[...new Set(ownedWeapons.filter(id=>weaponData[id]||id==='katana'||id==='insectkatana'))];if(!ownedWeapons.includes('basic'))ownedWeapons.unshift('basic');if(!weaponData[equippedWeapon]&&equippedWeapon!=='katana'&&equippedWeapon!=='insectkatana')equippedWeapon='basic';
-function saveEconomy(){localStorage.setItem('neonOrbitCoins',String(coins));localStorage.setItem('neonOrbitWeapons',JSON.stringify(ownedWeapons));localStorage.setItem('neonOrbitEquipped',equippedWeapon);localStorage.setItem('neonOrbitRazorVariant',razorVariant);updateCoinLabels()}
+function saveEconomy(){localStorage.setItem('neonOrbitCoins',String(coins));localStorage.setItem('neonOrbitWeapons',JSON.stringify(ownedWeapons));localStorage.setItem('neonOrbitEquipped',equippedWeapon);localStorage.setItem('neonOrbitRazorVariant',razorVariant);localStorage.setItem('neonOrbitWeaponLevels',JSON.stringify(weaponLevels));updateCoinLabels()}
+// ===== WEAPON LEVELING =====
+// Each weapon levels independently from Lv.1 to Lv.10. Every level above 1 adds +3% damage
+// (Lv.10 = +27%), applied to all outgoing damage while that weapon is equipped.
+const WEAPON_MAX_LEVEL=10,WEAPON_LEVEL_PCT=3,WEAPON_LEVEL_BONUS=WEAPON_LEVEL_PCT/100;
+function weaponLevel(id){let lv=Math.floor(Number(weaponLevels&&weaponLevels[id])||1);return Math.max(1,Math.min(WEAPON_MAX_LEVEL,lv))}
+function weaponLevelMul(id=equippedWeapon){return 1+(weaponLevel(id)-1)*WEAPON_LEVEL_BONUS}
+function weaponUpgradeCost(id){let w=weaponData[id]||{},lv=weaponLevel(id);if(lv>=WEAPON_MAX_LEVEL)return 0;let raw=(40+(w.cost||0)*.15)*lv*(1+lv*.12);return Math.ceil(raw/5)*5}
+function upgradeWeapon(id){let w=weaponData[id];if(!w||!ownedWeapons.includes(id))return;let lv=weaponLevel(id);if(lv>=WEAPON_MAX_LEVEL){toast('WEAPON ALREADY MAX LEVEL');return}let cost=weaponUpgradeCost(id);if(coins<cost){toast('NOT ENOUGH COINS \u00b7 NEED '+cost+' \u25c8');return}coins-=cost;weaponLevels[id]=lv+1;saveEconomy();renderWeapons();toast(w.name.toUpperCase()+' \u00b7 LV.'+(lv+1)+' \u00b7 +'+(lv*WEAPON_LEVEL_PCT)+'% DAMAGE')}
+window.__upgradeWeapon=upgradeWeapon;
 function katanaUnlocked(){return !!(ch1Clear||unlockedStage>=11)}
 function razorUnlocked(){return localStorage.getItem('neonOrbitClr20')==='1'}
 function updateCoinLabels(){for(let id of ['menuCoins','weaponCoins','coinHud'])if($(id))$(id).textContent='◈ '+coins+' COINS'}
@@ -910,10 +1055,10 @@ function useSkinAbility(){if(masterIntroActive()||heartIntroActive()||state!=='p
   else if(id==='insecthashira'){ihCast()}
   else if(id==='gravebeat'){skinAbilityCd=60;sfx('lastPiece');setMusic('requiem');graveDomain={life:30,max:30,t:0,spawnT:.45,interval:.7,beatT:1.25,lashT:2.4,seed:Math.random()*10,notes:0};if(!graveMarks.some(m=>m.life>0&&m.target&&m.target.hp>0&&!m.target.shadowAlly)){let pool=enemies.filter(e=>e.hp>0&&!e.shadowAlly);if(pool.length){let m=pool.sort((a,b)=>Math.hypot(a.x-blue.x,a.y-blue.y)-Math.hypot(b.x-blue.x,b.y-blue.y))[0];graveMarks=[{target:m,life:10,max:10,seed:Math.random()*10}];burst(m.x,m.y,'#ff5f87',10,3,'spark');texts.push({x:m.x,y:m.y-m.r-24,text:'HEARTBEAT',color:'#ff8ea0',life:.8,font:'bold 11px Segoe UI'});}}ring(blue.x,blue.y,'#ff1a3d',W*.40,'void');ring(blue.x,blue.y,'#ff5f87',W*.26,'void');ring(blue.x,blue.y,'#ffffff',90,'void');burst(blue.x,blue.y,'#ff5f87',20,7,'spark');burst(blue.x,blue.y,'#ffffff',10,4,'spark');burst(blue.x,blue.y,'#8a0016',12,4,'flare');shake=Math.max(shake,7);texts.push({x:blue.x,y:blue.y-blue.r-40,text:'THE LAST PIECE',color:'#ff8ea0',life:1.5,font:'bold 16px Segoe UI'});toast('THE LAST PIECE · 30 SECONDS')}
  else if(id==='solar'){meteorCharge=2;skinAbilityCd=20;toast('METEOR CHARGING · 2 SECONDS')}
-  else if(id==='shadow'){shadowDomains.push({x:W/2,y:H/2,life:30,max:30,tick:0,radius:Math.max(W,H),seed:Math.random()*100,fx:[]});skinAbilityCd=60;ring(blue.x,blue.y,'#32105f',300,'prism');ring(blue.x,blue.y,'#c7a1ff',200,'prism');burst(blue.x,blue.y,'#5f38a8',60,12,'spark');burst(blue.x,blue.y,'#c7a1ff',40,9,'shard');shake=Math.max(shake,18);setMusic('monarch');toast('SHADOW DOMAIN · 30 SECONDS')}
+  else if(id==='shadow'){let sd=hasApex('shadow')?40:30;shadowDomains.push({x:W/2,y:H/2,life:sd,max:sd,tick:0,radius:Math.max(W,H),seed:Math.random()*100,fx:[]});skinAbilityCd=60;ring(blue.x,blue.y,'#32105f',300,'prism');ring(blue.x,blue.y,'#c7a1ff',200,'prism');burst(blue.x,blue.y,'#5f38a8',60,12,'spark');burst(blue.x,blue.y,'#c7a1ff',40,9,'shard');shake=Math.max(shake,18);setMusic('monarch');toast('SHADOW DOMAIN · '+sd+' SECONDS')}
  else{toast('NO ACTIVE SKIN ABILITY')}}
 
-function start(){if(stage!==0&&equippedWeapon==='insectkatana'&&!ownedWeapons.includes('insectkatana'))equippedWeapon='basic';if(equippedWeapon==='insectkatana'&&equippedSkin!=='insecthashira')equippedWeapon='basic';if(equippedSkin==='insecthashira'&&equippedWeapon!=='insectkatana'&&ownedWeapons.includes('insectkatana'))equippedWeapon='insectkatana';if(gameMode==='infinite'&&infiniteWave===1)infiniteIntermission=0;if(isWaveTrial(stage)&&trialWave(stage)===1){trial2Intermission=0;trial2CardPending=false;trial2Cards=[];trial2CardTimer=0;hideTrial2Cards();}hideWaveTimer();reset();state='playing';show('');$('hud').style.display='block';stopMusic();setMusic(stageBattleTrack());toast(gameMode==='infinite'?'INFINITE MODE · WAVE '+infiniteWave+(infiniteWave%10===0?' · BOSS WAVE':''):stage===0?'TRAINING STAGE':'STAGE '+stageLabel(stage)+(enemies.some(e=>e.type)?' · '+foeLabel():''));if(gameMode==='campaign'&&stage>=31&&stage<=40&&enemies.length===0){victoryPaid=true;$('infStats').style.display='none';let reward=CHAPTER4[stage]?.reward||15;coins+=reward;saveEconomy();questEvent('coins',reward);questEvent('stage',stage);state='over';graveDomain=null;graveNotes=[];$('hud').style.display='none';if(musicTrack==='requiem')setMusic('battle');unlockedStage=Math.max(unlockedStage,Math.min(LAST_STAGE,stage+1));localStorage.setItem('neonOrbitUnlocked',String(unlockedStage));$('resultTitle').textContent='VICTORY';$('resultTitle').style.color='#59eaff';$('resultSub').textContent=(stage===40?'CHAPTER 4 CLEARED · THE NATURAL HABITATS ARE STABILIZED':stage===30?'CHAPTER 3 CLEARED · THE RIFT IS SEALED · CHAPTER 4 UNLOCKED':stage===20?'CHAPTER 2 CLEARED · CHAPTER 3 UNLOCKED!':stage===LAST_STAGE?'ALL STAGES CLEARED':'STAGE '+stageLabel(stage)+' CLEARED · STAGE '+stageLabel(stage+1)+' UNLOCKED')+' · +'+reward+' COINS';$('resultSub').style.color='#59eaff';$('againBtn').style.display='block';$('resultMenuBtn').style.display='block';$('againBtn').textContent='☰  STAGE SELECT';show('result')}}
+function start(){if(stage!==0&&equippedWeapon==='insectkatana'&&!ownedWeapons.includes('insectkatana'))equippedWeapon='basic';if(equippedWeapon==='insectkatana'&&equippedSkin!=='insecthashira')equippedWeapon='basic';if(equippedSkin==='insecthashira'&&equippedWeapon!=='insectkatana'&&ownedWeapons.includes('insectkatana'))equippedWeapon='insectkatana';if(gameMode==='infinite'&&infiniteWave===1)infiniteIntermission=0;if(isWaveTrial(stage)&&trialWave(stage)===1){trial2Intermission=0;trial2CardPending=false;trial2Cards=[];trial2CardTimer=0;hideTrial2Cards();}hideWaveTimer();reset();state='playing';show('');$('hud').style.display='block';stopMusic();setMusic(stageBattleTrack());toast(gameMode==='infinite'?'INFINITE MODE · WAVE '+infiniteWave+(infiniteWave%10===0?' · BOSS WAVE':''):stage===0?'TRAINING STAGE':'STAGE '+stageLabel(stage)+(enemies.some(e=>e.type)?' · '+foeLabel():''));if(gameMode==='campaign'&&stage>=31&&stage<=40&&enemies.length===0){victoryPaid=true;$('infStats').style.display='none';let reward=CHAPTER4[stage]?.reward||15;coins+=reward;saveEconomy();questEvent('coins',reward);questEvent('stage',stage);state='over';graveDomain=null;graveNotes=[];$('hud').style.display='none';if(musicTrack==='requiem')setMusic('battle');unlockedStage=Math.max(unlockedStage,Math.min(LAST_STAGE,stage+1));localStorage.setItem('neonOrbitUnlocked',String(unlockedStage));$('resultTitle').textContent='VICTORY';$('resultTitle').style.color='#59eaff';$('resultSub').textContent=(stage===40?'CHAPTER 4 CLEARED · THE NATURAL HABITATS ARE STABILIZED':stage===30?'CHAPTER 3 CLEARED · THE RIFT IS SEALED · CHAPTER 4 UNLOCKED':stage===20?'CHAPTER 2 CLEARED · CHAPTER 3 UNLOCKED!':stage===LAST_STAGE?'ALL STAGES CLEARED':'STAGE '+stageLabel(stage)+' CLEARED · STAGE '+stageLabel(stage+1)+' UNLOCKED')+' · +'+reward+' COINS'+(exTrialShards?' · +'+exTrialShards+' EXCLUSIVE SHARD'+(exTrialShards>1?'S':''):'');$('resultSub').style.color='#59eaff';$('againBtn').style.display='block';$('resultMenuBtn').style.display='block';$('againBtn').textContent='☰  STAGE SELECT';show('result')}}
 function menu(){infiniteIntermission=0;trial2Intermission=0;trial2CardPending=false;trial2Cards=[];trial2CardTimer=0;hideTrial2Cards();hideWaveTimer();shadowSystemOpen=false;if(typeof hideShadowSystem==="function")hideShadowSystem();state='menu';setWorld(false);$('hud').style.display='none';show('menu');setMusic('menu')}
 function pause(){if(state!=='playing')return;if(shadowSystemOpen)hideShadowSystem();state='paused';hideWaveTimer();show('pause');pauseMediaForPause();if(musicTimer)clearInterval(musicTimer);musicTimer=null;let rb=$('restartBtn');if(rb)rb.style.display=(gameMode==='campaign'&&isTrialStage())?'none':'block'}
 let optionsReturnToPause=false;
@@ -944,16 +1089,19 @@ function updateHud(){
  $('redhp').style.width=(hostiles.length?hostiles.reduce((n,e)=>n+Math.max(0,e.hp),0)/hostiles.reduce((n,e)=>n+(e.max||50),0)*100:0)+'%';
  $('redval').textContent=hostiles.length+' CPU'+(hostiles.length>1?'S':'')+' · '+hostiles.reduce((n,e)=>n+Math.ceil(Math.max(0,e.hp)),0)+' HP';
  let basic=equippedWeapon==='basic';
- $('abilityLabel').textContent=basic?(equippedSkin==='projection'?'FRAME ESCAPE':'PHASE DASH'):(equippedWeapon==='saber'?'LASER BLADE':equippedWeapon==='laser'?'LASER BEAM':equippedWeapon==='disc'?'SCATTERING DISCS':equippedWeapon==='hammer'?'RAMPAGING SMASH':equippedWeapon==='sunaxe'?'SUN SLAM':equippedWeapon==='razor'?'FLASHY CUT':'HOMING TRAP');
- $('controlHint').textContent=basic?(equippedSkin==='projection'?'FRAME ESCAPE J · ACCELERATION K':'PHASE DASH  SPACE'):equippedWeapon==='trap'?'PLACE TRAP J · HOMING K':equippedWeapon==='hammer'?'HOLD J CHARGE · RELEASE SMASH · K RAMPAGE':equippedWeapon==='sunaxe'?'HOLD J CHARGE · RELEASE SUN SLAM':'PRIMARY J · SKILL K';
+ $('abilityLabel').textContent=basic?(equippedSkin==='projection'?'FRAME ESCAPE':'PHASE DASH'):(equippedWeapon==='saber'?'LASER BLADE':equippedWeapon==='laser'?'LASER BEAM':equippedWeapon==='disc'?'SCATTERING DISCS':equippedWeapon==='hammer'?'RAMPAGING SMASH':equippedWeapon==='sunaxe'?'SUN SLAM':equippedWeapon==='razor'?'FLASHY CUT':equippedWeapon==='needle'?'BINDED THREAD':equippedWeapon==='coil'?'ARC COIL':equippedWeapon==='seeker'?'STARFALL SEEKER':equippedWeapon==='rail'?'RAILSPIKE':'HOMING TRAP');
+ $('controlHint').textContent=basic?(equippedSkin==='projection'?'FRAME ESCAPE J · ACCELERATION K':'PHASE DASH  SPACE'):equippedWeapon==='trap'?'PLACE TRAP J · HOMING K':equippedWeapon==='hammer'?'HOLD J CHARGE · RELEASE SMASH · K RAMPAGE':equippedWeapon==='sunaxe'?'HOLD J CHARGE · RELEASE SUN SLAM':equippedWeapon==='coil'?'J CHAIN ZAP · K STORM CELL':equippedWeapon==='seeker'?'J SEEKER BOLT · K SALVO':equippedWeapon==='rail'?'HOLD J CHARGE RAIL · K OVERCHARGE':'PRIMARY J · SKILL K';
  $('weaponHud').textContent='WEAPON: '+weaponData[equippedWeapon].name.toUpperCase()+(equippedWeapon==='trap'?' · '+traps.length+'/5 TRAPS':'');
  if(equippedWeapon==='sunaxe')$('weaponHud').textContent+=' · RESIST '+axePassiveStacks+'%';
- $('skillHud').textContent=basic?(equippedSkin==='projection'?'J FRAME ESCAPE · '+(frameEscapeCd>0?frameEscapeCd.toFixed(1)+'s':'READY')+' · K ACCELERATION · '+(blue.dashCd>0?blue.dashCd.toFixed(1)+'s':(projectionFrames.some(f=>f.life>0&&f.target&&f.target.hp>0)?'READY':'NEED FRAME')):'PHASE DASH · '+(blue.dashCd>0?blue.dashCd.toFixed(1)+'s':'READY')):'J '+(equippedWeapon==='trap'?'PLACE TRAP':equippedWeapon==='hammer'?(hCharging?'CHARGING '+hCharge.toFixed(1)+'s':'HOLD TO CHARGE'):equippedWeapon==='sunaxe'?(axeCharging?'CHARGING '+axeCharge.toFixed(1)+'s':'HOLD TO CHARGE'):'PRIMARY')+' '+(weaponCd>0?weaponCd.toFixed(1)+'s':'READY')+' · K '+(skillCd>0?skillCd.toFixed(1)+'s':'READY');
+ if(equippedWeapon==='needle')$('weaponHud').textContent+=' · '+(needleBonusT>0?'SURGE '+Math.ceil(needleBonusT)+'s':needleBonusCd>0?'SURGE CD '+Math.ceil(needleBonusCd)+'s':'MARKS '+needleMarkedCount()+'/3')+(needleRapidCd>0?' \u00b7 RAPID '+Math.ceil(needleRapidCd)+'s':'');
+if(equippedWeapon==='coil')$('weaponHud').textContent+=' · CHARGED '+rangeChargedList().length;
+if(equippedWeapon==='seeker')$('weaponHud').textContent+=' · MARKS '+rangeMarkedList().length;
+if(equippedWeapon==='rail'&&railOver>0)$('weaponHud').textContent+=' · OVERCHARGE '+railOver; $('skillHud').textContent=basic?(equippedSkin==='projection'?'J FRAME ESCAPE · '+(frameEscapeCd>0?frameEscapeCd.toFixed(1)+'s':'READY')+' · K ACCELERATION · '+(blue.dashCd>0?blue.dashCd.toFixed(1)+'s':(projectionFrames.some(f=>f.life>0&&f.target&&f.target.hp>0)?'READY':'NEED FRAME')):'PHASE DASH · '+(blue.dashCd>0?blue.dashCd.toFixed(1)+'s':'READY')):'J '+(equippedWeapon==='trap'?'PLACE TRAP':equippedWeapon==='hammer'?(hCharging?'CHARGING '+hCharge.toFixed(1)+'s':'HOLD TO CHARGE'):equippedWeapon==='sunaxe'?(axeCharging?'CHARGING '+axeCharge.toFixed(1)+'s':'HOLD TO CHARGE'):'PRIMARY')+' '+(weaponCd>0?weaponCd.toFixed(1)+'s':'READY')+' · K '+(skillCd>0?skillCd.toFixed(1)+'s':'READY');
  let abilityNames={verdant:'SELF HEAL',void:'BLACKHOLE',frost:'ABSOLUTE ZERO',shadow:'SHADOW DOMAIN',toxic:'TOXIC CLOUD',thunder:'THUNDER FLASH',inferno:'FLAME TRAIL',prism:'NOVA GUARDIANS',chrono:'TIME DOMAIN',blossom:'BLOOMING BLOSSOM',rust:'MAGNETIC FIELD',projection:'PROJECTION RUSH',abyssal:'ABYSSAL SWARM',gravebeat:'THE LAST PIECE',solar:'METEOR STRIKE'};
  let passiveNames={projection:'ART OF PROJECTION · '+(projectionFrameCd>0?projectionFrameCd.toFixed(1)+'s':'READY')+' · SELF-PROJ +'+(selfProjectionStacks*20)+'%',plasma:'TRAINED KNIGHT · +'+(7+(hasApex('plasma')?5:0))+' MELEE',frost:'FREEZING TOUCH · '+(freezeReady>0?freezeReady.toFixed(1)+'s':'READY'),toxic:'TOXICITY · '+(poisonReady/(hasApex('toxic')?1.25:1)>0?(poisonReady/(hasApex('toxic')?1.25:1)).toFixed(1)+'s':'READY'),thunder:'CALL OF THUNDER · '+(thunderTimer/(hasApex('thunder')?10/8:1)).toFixed(1)+'s',prism:'EVASION · '+(hasApex('prism')?'25%':'20%')+' DODGE',shadow:'AWAKEN · '+(razorShadowActive()?50:30)+'% ALLY / SHADOW GRASP',chrono:'SLOW-MO '+chronoStacks+'/6 · '+(chronoStacks*10)+'% SLOW · BARRIER '+(chronoBarrier>0?'ACTIVE '+chronoBarrier.toFixed(1)+'s':'IN '+(Math.max(0,chronoPassiveTimer)/(hasApex('chrono')?12/10:1)).toFixed(1)+'s'),rust:'RUSTY BARRIER '+(rustBarrierT>0&&rustBarrierHp>0?('ACTIVE '+rustBarrierHp+' HP · '+rustBarrierT.toFixed(1)+'s'):'CD '+Math.max(0,rustBarrierCd).toFixed(1)+'s'),solar:'SOLAR BURN · '+(hasApex('solar')?'13':'10')+' DAMAGE / S',abyssal:'ABYSSAL CHAINS · '+(Math.max(0,abyssalPassiveTimer)).toFixed(1)+'s',gravebeat:'TEMPO '+(gravePulseCd>0?'· CD '+Math.max(0,gravePulseCd).toFixed(1)+'s':(graveTempo>=15?'· MAX (15/15)':(graveTempo||0)+'/15'))+(graveTempo>=15?' ✦':'')+' · HEARTBEAT '+(graveMarks.some(m=>m.life>0&&m.target&&m.target.hp>0)?'MARKED':'T'+Math.max(0,graveHeartCd).toFixed(1)+'s'),pride:'UNYIELDING AURA · SUN TOUCH · SUN DOWN REVIVE'};
  $('skinAbilityHud').textContent=(abilityNames[equippedSkin]||'NO ACTIVE POWER')+(equippedSkin==='inferno'&&skinAbilityDuration>0?' · ACTIVE '+skinAbilityDuration.toFixed(1)+'s':'')+(equippedSkin==='gravebeat'&&graveDomain?' · DOMAIN '+graveDomain.life.toFixed(1)+'s':'')+(abilityNames[equippedSkin]?' · Q '+(skinAbilityCd>0?skinAbilityCd.toFixed(1)+'s':'READY'):'');
- $('skinPassiveHud').textContent='PASSIVE · '+(passiveNames[equippedSkin]||'NONE')+(hasApex()?' · APEX '+APEX_PASSIVES[equippedSkin].name.toUpperCase():'');
- let cd=basic?(equippedSkin==='projection'?frameEscapeCd:blue.dashCd):skillCd,maxcd=basic?(equippedSkin==='projection'?14:3):equippedWeapon==='laser'?8:equippedWeapon==='trap'?20:equippedWeapon==='sunaxe'?2:(equippedWeapon==='disc'||equippedWeapon==='hammer')?15:5,p=clamp(1-cd/maxcd,0,1);
+ $('skinPassiveHud').textContent='PASSIVE · '+(passiveNames[equippedSkin]||'NONE')+(hasAnyApex()?' · APEX '+apexPassiveName().toUpperCase():'');
+ let cd=basic?(equippedSkin==='projection'?frameEscapeCd:blue.dashCd):skillCd,maxcd=basic?(equippedSkin==='projection'?14:3):equippedWeapon==='laser'?8:equippedWeapon==='trap'?20:equippedWeapon==='needle'?18:equippedWeapon==='sunaxe'?2:(equippedWeapon==='disc'||equippedWeapon==='hammer')?15:(equippedWeapon==='coil'||equippedWeapon==='seeker'||equippedWeapon==='rail')?18:5,p=clamp(1-cd/maxcd,0,1);
  $('dashfill').style.width=(p*100)+'%';$('dashstate').textContent=cd<=0?'READY':cd.toFixed(1)+'s · RECHARGING';updateCoinLabels()
 }
 function burst(x,y,color,n=18,power=5,shape='square'){n=Math.max(1,Math.round(n*Q.parts));for(let i=0;i<n;i++){let a=Math.random()*Math.PI*2,s=Math.random()*power+1;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:Math.random()*.45+.25,max:.7,size:Math.random()*4+1,color,shape,q:1})}}
@@ -986,7 +1134,7 @@ function damage(target,amount,x,y,label,color){
     burst(target.x,target.y,rp.line2,4,2.5,'spark');
     return;
   }
-  if(fleshMutating(target)&&amount>0&&ihHealBlocked(target)){
+  if(fleshMutating(target)&&amount>0&&(ihHealBlocked(target)||needleHealBlocked(target))){
     if(elapsed-(target._healBlockT||0)>.7){target._healBlockT=elapsed;texts.push({x:target.x,y:target.y-target.r-26,text:'HEAL BLOCKED',color:'#c084fc',life:.7});}
   } else if(fleshMutating(target)&&amount>0){
     const before=target.hp;
@@ -1030,16 +1178,24 @@ function damage(target,amount,x,y,label,color){
   burst(target.x,target.y,'#b8ffd8',5,2,'shard');
   if(amount<=0){target.hitFlash=.15;return}
  }
+ if(target&&target.isEnemy&&amount>0){let m1=rangeCoilMul(target,label),m2=rangeSeekerMul(target);if(m1>1||m2>1)amount=Math.max(1,Math.round(amount*m1*m2));}
  if(target===blue&&amount>0&&_wisteriaSrc&&_wisteriaSrc.wisteriaPoison)amount=Math.max(1,Math.round(amount*.7));
  if(target===blue&&!_forceFrostDrain&&(ecl.domCharge>0||projectionRush||acceleration||accelInvuln>0||frameEscape||frameEscapeGrace>0))return;
  if(target===blue&&!_forceFrostDrain&&chronoDomain&&amount>0){if(!blue._chronoGuardT||elapsed-blue._chronoGuardT>.35){blue._chronoGuardT=elapsed;texts.push({x:blue.x,y:blue.y-36,text:'TIME GUARD',color:'#55ffe0',life:.5});ring(blue.x,blue.y,'#55ffe0',70,'prism');}return;}
  if(target===blue&&equippedSkin==='rust'&&rustBarrierT>0&&rustBarrierHp>0&&amount>0){let blocked=Math.min(rustBarrierHp,amount);rustBarrierHp-=blocked;amount-=blocked;ring(blue.x,blue.y,'#d46a3a',95,'prism');burst(blue.x,blue.y,'#ffd0a8',8,3,'shard');texts.push({x:blue.x,y:blue.y-36,text:'BARRIER -'+blocked, color:'#ffd0a8',life:.6});if(rustBarrierHp<=0){rustBarrierHp=0;rustBarrierT=0;texts.push({x:blue.x,y:blue.y-54,text:'BARRIER BROKEN',color:'#d46a3a',life:.8});ring(blue.x,blue.y,'#8a3b1d',120,'prism');}if(amount<=0)return;}
  if(target===blue&&equippedSkin==='prism'&&Math.random()<(hasApex('prism') ? .25 : .20)){texts.push({x:blue.x,y:blue.y-36,text:'DODGE!',color:'#ff9df0',life:.65});ring(blue.x,blue.y,'#ff8de7',72,'prism');burst(blue.x,blue.y,'#ffffff',12,4,'shard');return}
  if(target===blue&&equippedSkin==='default'&&hasApex('default')&&amount>0)amount=Math.max(1,Math.round(amount*.85));
+ if(target===blue&&hasRampart()&&amount>0)amount=Math.max(1,Math.round(amount*.82));
+ if(target===blue&&amount>0){let am=apexMods(),dr=(Number(am.dr)||0)+(am.lowHpDr&&blue.hp<=blue.max*.5?Number(am.lowHpDr):0);if(dr>0)amount=Math.max(1,Math.round(amount*(1-Math.min(.6,dr))))}
+ // Threaded Surge: 50% damage reduction while active.
+ if(target===blue&&amount>0&&needleCritOn())amount=Math.max(1,Math.round(amount*.5));
  if(target===blue&&equippedWeapon==='sunaxe'&&axePassiveStacks>0){amount=Math.max(1,Math.ceil(amount*(1-axePassiveStacks*.01)))}
  if(target.isEnemy&&equippedSkin==='solar'&&!String(label).includes('BURN')){let burn=burning.find(b=>b.target===target);if(!burn){burning.push({target,life:5,tick:0});ring(target.x,target.y,'#ff9a32',55,'solar');texts.push({x:target.x,y:target.y-38,text:'IGNITED',color:'#ffd18a',life:.7})}}
  if(target.isEnemy&&!target.shadowAlly&&target!==blue&&equippedSkin==='gravebeat'&&gravePulseCd<=0&&amount>0&&!graveRequiemCast&&label!=='SONGNOTE'){let gain=graveDomain?2:1;graveTempo=Math.min(15,(graveTempo||0)+gain);if(graveTempo>=15){triggerGraveRequiem();}}
- if(target.isEnemy&&hasCoreBoost())amount=Math.max(1,Math.round(amount*1.15));if(target.isEnemy&&amount>0&&(trial2DmgBonus||0))amount+=trial2DmgBonus;if(target.isEnemy&&amount>0&&hasApex())amount=Math.max(1,Math.round(amount*apexDamageMul()));if(target===blue&&String(label).includes('ROOT SNARE')&&amount>0){blue.rooted=Math.max(blue.rooted||0,2);blue.vx*=.2;blue.vy*=.2;texts.push({x:blue.x,y:blue.y-blue.r-22,text:'ROOTED · 80% SLOW',color:'#9dffad',life:.9});ring(blue.x,blue.y,'#8cff9c',60,'plain');burst(blue.x,blue.y,'#8cff9c',12,5,'leaf');}if((target===blue||target.shadowAlly)&&shadowDomains.some(d=>d.life>0)&&amount>0)amount=Math.max(1,Math.ceil(amount*0.5));if(_allyDamageOk&&target&&target.isEnemy&&shadowDomains.some(d=>d.life>0)&&amount>0)amount=Math.ceil(amount*1.3);let hadHp=target.hp;target.hp=Math.max(0,target.hp-amount);if(target&&target.iceDemon&&hadHp>0&&target.hp<=0&&typeof ihIceDemonDefeated==='function')ihIceDemonDefeated();if(target===blue&&amount>0)absoluteAuraT=0;
+ if(target.isEnemy&&amount>0)amount=Math.max(1,Math.round(amount*weaponLevelMul()));if(target.isEnemy&&hasCoreBoost())amount=Math.max(1,Math.round(amount*1.15));if(target.isEnemy&&hasFury()&&amount>0)amount=Math.max(1,Math.round(amount*1.2));if(target.isEnemy&&amount>0&&(trial2DmgBonus||0))amount+=trial2DmgBonus;if(target.isEnemy&&amount>0&&hasAnyApex())amount=apexDamageRoll(target,amount);
+ // Threaded Surge: 100% crit rate with +150% crit damage (×2.5, same convention as Insect Hashira’s CRIT DMG).
+ if(target.isEnemy&&amount>0&&needleCritOn()&&!String(label||'').includes('CRIT')){amount=Math.max(1,Math.round(amount*NEEDLE_CRIT_MUL));texts.push({x:target.x,y:target.y-target.r-28,text:'CRIT',color:'#ffd36e',life:.7})}if(target===blue&&String(label).includes('ROOT SNARE')&&amount>0){blue.rooted=Math.max(blue.rooted||0,2);blue.vx*=.2;blue.vy*=.2;texts.push({x:blue.x,y:blue.y-blue.r-22,text:'ROOTED · 80% SLOW',color:'#9dffad',life:.9});ring(blue.x,blue.y,'#8cff9c',60,'plain');burst(blue.x,blue.y,'#8cff9c',12,5,'leaf');}if((target===blue||target.shadowAlly)&&shadowDomains.some(d=>d.life>0)&&amount>0)amount=Math.max(1,Math.ceil(amount*0.5));if(_allyDamageOk&&target&&target.isEnemy&&shadowDomains.some(d=>d.life>0)&&amount>0)amount=Math.ceil(amount*(hasApex('shadow')?1.5:1.3));let hadHp=target.hp;target.hp=Math.max(0,target.hp-amount);if(target.isEnemy&&hadHp>0&&target.hp<=0&&amount>0){let kh=apexMod('killHeal');if(kh>0&&blue.hp>0)blue.hp=Math.min(blue.max,blue.hp+kh)}
+ if(target.isEnemy&&amount>0&&blue.hp>0){let ls=apexMod('lifesteal');if(ls>0)blue.hp=Math.min(blue.max,blue.hp+Math.min(20,amount*ls))}if(target&&target.iceDemon&&hadHp>0&&target.hp<=0&&typeof ihIceDemonDefeated==='function')ihIceDemonDefeated();if(target===blue&&amount>0)absoluteAuraT=0;
  if(target.isEnemy&&equippedSkin==='shadow'&&label!=='SHADOW ALLY'&&hadHp>0&&target.hp<=0&&!target.shadowResolved&&!target.berserker&&!target.phase){
   target.shadowResolved=true;
   let enemiesLeft=()=>(_voidScan||enemies).filter(e=>e!==target&&e.hp>0&&!e.shadowAlly).length;
@@ -1060,7 +1216,7 @@ if(target.isEnemy){questEvent('damage',Math.min(amount,hadHp));if(hadHp>0&&targe
  else if(target===blue&&target.hp<=0){infiniteIntermission=0;trial2Intermission=0;trial2CardPending=false;trial2Cards=[];trial2CardTimer=0;hideTrial2Cards();hideWaveTimer();shadowSystemOpen=false;if(typeof hideShadowSystem==='function')hideShadowSystem();graveDomain=null;graveNotes=[];state='over';stopMusic();$('hud').style.display='none';$('resultTitle').textContent='DEFEAT';$('resultTitle').style.color='#ff6484';$('resultSub').textContent=gameMode==='infinite'?'YOUR CORE HAS BEEN DEACTIVATED IN THE ENDLESS FRONT':'YOUR CORE HAS BEEN DEACTIVATED';$('infStats').style.display=gameMode==='infinite'?'block':'none';if(gameMode==='infinite'){$('infWaves').textContent=infStats.waves;$('infCoins').textContent='◈ '+infStats.coins;$('infKills').textContent=infStats.kills;infiniteWave=1;infiniteIntermission=0}$('againBtn').style.display='block';$('resultMenuBtn').style.display='block';$('againBtn').textContent='☰  STAGE SELECT';show('result')}
  else if(stage!==0&&target.isEnemy&&(_voidScan||enemies).every(e=>e.hp<=0||e.shadowAlly)&&!victoryPaid&&!(isWaveTrial(stage)&& (trialWaves(stage)[(trialWave(stage)||1)-1]||[]).length===0 )){
    if(isWaveTrial(stage)&&trialWave(stage)<trialWaves(stage).length){const clearedWave=trialWave(stage);setTrialWave(stage,clearedWave+1);enemyShots=[];enemySlashes=[];shots=[];storms=[];slashes=[];slashWaves=[];beams=[];traps=[];blackholes=[];toxicClouds=[];flameTrails=[];infernoTrailActive=false;novaBalls=[];lightningStrikes=[];meteorImpact=null;burning=[];poisoned=[];texts.push({x:W/2,y:H/2-40,text:'WAVE '+clearedWave+' CLEARED',color:'#baf8ff',life:1.6});toast('WAVE '+clearedWave+' CLEARED');if(stage===TRIAL2_STAGE||stage===TRIAL3_STAGE){trial2Intermission=0;showTrial2Cards();}else{trial2Intermission=0;spawnTrial2WaveNow(stage);}updateHud();return}
-   victoryPaid=true;$('infStats').style.display='none';let reward=gameMode==='infinite'?(infiniteWave%10===0?80:12):(   stage===101?100:stage===102?150:stage===103?2000:stage===10?75:CHAPTER4[stage]?.reward||CHAPTER3[stage]?.reward||CHAPTER2[stage]?.reward||CHAPTER1[stage]?.reward||15);if(gameMode!=='infinite'){let cleared=localStorage.getItem('neonOrbitClr'+stage)==='1';if(stage===101||stage===102){reward=cleared?500:reward;localStorage.setItem('neonOrbitClr'+stage,'1')}else if(stage===103){reward=cleared?1000:2000;localStorage.setItem('neonOrbitClr'+stage,'1')}else if(cleared){reward=Math.ceil(reward/2)}else{localStorage.setItem('neonOrbitClr'+stage,'1')}}coins+=reward;saveEconomy();questEvent('coins',reward);questEvent(gameMode==='infinite'?'wave':'stage',gameMode==='infinite'?infiniteWave:stage);if(gameMode!=='infinite'){state='over';graveDomain=null;graveNotes=[];$('hud').style.display='none';if(musicTrack==='insectFrost'||musicTrack==='insectTheme'||musicTrack==='berserker'||musicTrack==='chronoTime'||musicTrack==='monarch')stopMusic();else if(musicTrack==='requiem')setMusic('battle')}$('resultTitle').textContent='VICTORY';$('resultTitle').style.color='#59eaff';if(gameMode==='infinite'){infStats.waves++;blue.hp=Math.min(blue.max,blue.hp+(infiniteWave%5===0?30:10));infStats.coins+=reward;infiniteIntermission=0;enemyShots=[];enemySlashes=[];shots=[];storms=[];slashes=[];slashWaves=[];beams=[];traps=[];blackholes=[];toxicClouds=[];flameTrails=[];novaBalls=[];lightningStrikes=[];meteorImpact=null;texts.push({x:W/2,y:H/2-40,text:'WAVE '+infiniteWave+' CLEARED',color:'#baf8ff',life:1.6});toast('WAVE '+infiniteWave+' CLEARED');showTrial2Cards();updateHud()}else{if(stage===101)grantPride();else if(stage===102)grantShadow();else if(stage===103){if(!ownedSkins.includes('insecthashira'))grantInsectHashira()}else{unlockedStage=Math.max(unlockedStage,Math.min(LAST_STAGE,stage+1));localStorage.setItem('neonOrbitUnlocked',String(unlockedStage))}if(stage===10){ch1Clear=true;localStorage.setItem('neonOrbitCh1Clear','1')}$('resultSub').textContent=(stage===101?'TRIAL 1 COMPLETE · SKIN UNLOCKED: THE PRIDE':stage===102?'TRIAL 2 COMPLETE · SKIN UNLOCKED: SHADOW MONARCH':stage===103?'TRIAL 3 COMPLETE \u00b7 SKIN UNLOCKED: INSECT HASHIRA':stage===10?'BOSS DEFEATED · CHAPTER 1 CLEARED · CHAPTER 2 AND INFINITE MODE UNLOCKED!':   stage===40?'CHAPTER 4 CLEARED · THE NATURAL HABITATS ARE STABILIZED':stage===30?'CHAPTER 3 CLEARED · THE RIFT IS SEALED · CHAPTER 4 UNLOCKED':stage===20?'CHAPTER 2 CLEARED · CHAPTER 3 UNLOCKED!':stage===LAST_STAGE?'ALL STAGES CLEARED':'STAGE '+stageLabel(stage)+' CLEARED · STAGE '+stageLabel(stage+1)+' UNLOCKED')+' · +'+reward+' COINS';$('againBtn').style.display='block';$('resultMenuBtn').style.display='block';$('againBtn').textContent='☰  STAGE SELECT';show('result')}}}
+   victoryPaid=true;$('infStats').style.display='none';let reward=gameMode==='infinite'?(infiniteWave%10===0?80:12):(   stage===101?100:stage===102?150:stage===103?2000:stage===10?75:CHAPTER4[stage]?.reward||CHAPTER3[stage]?.reward||CHAPTER2[stage]?.reward||CHAPTER1[stage]?.reward||15);if(gameMode!=='infinite'){let cleared=localStorage.getItem('neonOrbitClr'+stage)==='1';if(stage===101){reward=cleared?500:reward;localStorage.setItem('neonOrbitClr'+stage,'1')}else if(stage===102){reward=cleared?1000:reward;localStorage.setItem('neonOrbitClr'+stage,'1')}else if(stage===103){reward=cleared?1000:2000;localStorage.setItem('neonOrbitClr'+stage,'1')}else if(cleared){reward=Math.ceil(reward/2)}else{localStorage.setItem('neonOrbitClr'+stage,'1')}}coins+=reward;saveEconomy();questEvent('coins',reward);questEvent(gameMode==='infinite'?'wave':'stage',gameMode==='infinite'?infiniteWave:stage);if(gameMode!=='infinite'){state='over';graveDomain=null;graveNotes=[];$('hud').style.display='none';if(musicTrack==='insectFrost'||musicTrack==='insectTheme'||musicTrack==='berserker'||musicTrack==='chronoTime'||musicTrack==='monarch')stopMusic();else if(musicTrack==='requiem')setMusic('battle')}$('resultTitle').textContent='VICTORY';$('resultTitle').style.color='#59eaff';if(gameMode==='infinite'){infStats.waves++;blue.hp=Math.min(blue.max,blue.hp+(infiniteWave%5===0?30:10));infStats.coins+=reward;infiniteIntermission=0;enemyShots=[];enemySlashes=[];shots=[];storms=[];slashes=[];slashWaves=[];beams=[];traps=[];blackholes=[];toxicClouds=[];flameTrails=[];novaBalls=[];lightningStrikes=[];meteorImpact=null;texts.push({x:W/2,y:H/2-40,text:'WAVE '+infiniteWave+' CLEARED',color:'#baf8ff',life:1.6});toast('WAVE '+infiniteWave+' CLEARED');showTrial2Cards();updateHud()}else{if(stage===101)grantPride();else if(stage===102)grantShadow();else if(stage===103){if(!ownedSkins.includes('insecthashira'))grantInsectHashira()}else{unlockedStage=Math.max(unlockedStage,Math.min(LAST_STAGE,stage+1));localStorage.setItem('neonOrbitUnlocked',String(unlockedStage))}let exTrialShards=rollTrialExclusiveShards();if(stage===10){ch1Clear=true;localStorage.setItem('neonOrbitCh1Clear','1')}$('resultSub').textContent=(stage===101?'TRIAL 1 COMPLETE · SKIN UNLOCKED: THE PRIDE':stage===102?'TRIAL 2 COMPLETE · SKIN UNLOCKED: SHADOW MONARCH':stage===103?'TRIAL 3 COMPLETE \u00b7 SKIN UNLOCKED: INSECT HASHIRA':stage===10?'BOSS DEFEATED · CHAPTER 1 CLEARED · CHAPTER 2 AND INFINITE MODE UNLOCKED!':   stage===40?'CHAPTER 4 CLEARED · THE NATURAL HABITATS ARE STABILIZED':stage===30?'CHAPTER 3 CLEARED · THE RIFT IS SEALED · CHAPTER 4 UNLOCKED':stage===20?'CHAPTER 2 CLEARED · CHAPTER 3 UNLOCKED!':stage===LAST_STAGE?'ALL STAGES CLEARED':'STAGE '+stageLabel(stage)+' CLEARED · STAGE '+stageLabel(stage+1)+' UNLOCKED')+' · +'+reward+' COINS';$('againBtn').style.display='block';$('resultMenuBtn').style.display='block';$('againBtn').textContent='☰  STAGE SELECT';show('result')}}}
 function projectionFrameOnCollide(enemy,force,noCd){
  if(equippedSkin!=='projection'||acceleration||(!force&&projectionFrameCd>0)||!enemy||!enemy.isEnemy||enemy.hp<=0)return;
  if(projectionFrames.some(f=>f.target===enemy&&f.life>0))return;
@@ -1124,7 +1280,7 @@ function bumpEnemies(a,b){let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,nx=dx
  a.x-=nx*over*.5;b.x+=nx*over*.5;a.y-=ny*over*.5;b.y+=ny*over*.5;
  let rel=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;if(rel<0){let impulse=-rel*.8;a.vx-=nx*impulse;b.vx+=nx*impulse;a.vy-=ny*impulse;b.vy+=ny*impulse}
 }
-function dash(ball,dir){if(ball===blue&&(masterIntroActive()||heartIntroActive()))return;if(ball.dashCd>0||ball.dash>0)return;if(ball===blue)sfx('dash');let d=Math.hypot(dir.x,dir.y)||1;ball.dashDir={x:dir.x/d,y:dir.y/d};ball.dash=.22;ball.dashCd=3;ball.vx=ball.dashDir.x*23;ball.vy=ball.dashDir.y*23;
+function dash(ball,dir){if(ball===blue&&(masterIntroActive()||heartIntroActive()))return;if(ball.dashCd>0||ball.dash>0)return;if(ball===blue)sfx('dash');let d=Math.hypot(dir.x,dir.y)||1;ball.dashDir={x:dir.x/d,y:dir.y/d};ball.dash=.22;ball.dashCd=ball===blue?3*(1-apexMod('dashCd')):3;ball.vx=ball.dashDir.x*23;ball.vy=ball.dashDir.y*23;
  if(ball===blue){let sk=currentSkin(),id=equippedSkin;ring(ball.x,ball.y,sk.glow,125,skinRingStyle(id));ring(ball.x,ball.y,sk.accent,70,skinRingStyle(id));burst(ball.x,ball.y,sk.color,28,8,skinShape(id));burst(ball.x-ball.dashDir.x*18,ball.y-ball.dashDir.y*18,sk.accent,14,5,skinShape(id));skinImpacts.push({x:ball.x-ball.dashDir.x*10,y:ball.y-ball.dashDir.y*10,id,life:.32,max:.32,seed:Math.random()*100});}
  else{ring(ball.x,ball.y,ball.glow,115);burst(ball.x,ball.y,ball.glow,30,7);burst(ball.x-ball.dashDir.x*18,ball.y-ball.dashDir.y*18,'#ffffff',12,4);}
  if(ball===blue){ball.dashTrail.push({x:ball.x,y:ball.y,life:.34});if(ball.dashTrail.length>26)ball.dashTrail.shift()}}
@@ -1495,7 +1651,7 @@ function drawFoe(e){if(e.type==='master'){drawMaster(e);return}let a=e.attack;ct
 function drawEnemyAttacks(){for(let q of enemyShots){if(q.splitThorn){ctx.save();ctx.translate(q.x,q.y);ctx.rotate(Math.atan2(q.vy,q.vx));ctx.lineCap='round';ctx.shadowBlur=16;ctx.shadowColor='#2fd36a';ctx.fillStyle='#7ed957';ctx.strokeStyle='#eaffea';ctx.lineWidth=1.4;let len=11,w=4.2;ctx.beginPath();ctx.moveTo(len,0);ctx.lineTo(-len*.5,-w);ctx.lineTo(-len*.22,0);ctx.lineTo(-len*.5,w);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();continue}if(q.poison){ctx.save();ctx.translate(q.x,q.y);ctx.rotate(Math.atan2(q.vy,q.vx));ctx.lineCap='round';ctx.shadowBlur=14;ctx.shadowColor='#55c900';ctx.strokeStyle='#9dff26';ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(-12,0);ctx.lineTo(6,0);ctx.stroke();ctx.strokeStyle='#eaffd0';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-6,0);ctx.lineTo(6,0);ctx.stroke();ctx.fillStyle='#c7ff35';ctx.beginPath();ctx.arc(6,0,4,0,TAU);ctx.fill();ctx.restore();continue}if(q.wave){drawMasterWave(q);continue}if(q.friendly){let fc=q.friendlyColor||currentSkin().color||'#9cfaff',fg=q.friendlyGlow||currentSkin().glow||fc;ctx.save();ctx.lineCap='round';ctx.shadowBlur=26;ctx.shadowColor=fg;ctx.strokeStyle=fc;ctx.lineWidth=8;ctx.beginPath();ctx.moveTo(q.x-q.vx*2.4,q.y-q.vy*2.4);ctx.lineTo(q.x,q.y);ctx.stroke();ctx.strokeStyle='#ffffff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(q.x-q.vx*1.2,q.y-q.vy*1.2);ctx.lineTo(q.x,q.y);ctx.stroke();ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(q.x,q.y,4.5,0,Math.PI*2);ctx.fill();ctx.restore();continue}ctx.save();ctx.lineCap='round';let vc=q.void,natS=q.natureShot;ctx.shadowBlur=24;ctx.shadowColor=natS?'#2fd36a':vc?'#7b63ff':'#ff174f';ctx.strokeStyle=natS?'#8dffb0':vc?'#9f8cff':'#ff4d75';ctx.lineWidth=8;ctx.beginPath();ctx.moveTo(q.x-q.vx*2.4,q.y-q.vy*2.4);ctx.lineTo(q.x,q.y);ctx.stroke();ctx.strokeStyle=natS?'#eaffea':vc?'#e7dcff':'#ffffff';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(q.x-q.vx*1.2,q.y-q.vy*1.2);ctx.lineTo(q.x,q.y);ctx.stroke();ctx.fillStyle=natS?'#eaffea':vc?'#d7c8ff':'#ffffff';ctx.beginPath();ctx.arc(q.x,q.y,4.5,0,Math.PI*2);ctx.fill();ctx.restore()}
  for(let w of enemySlashes){let k=clamp(w.life/w.max,0,1),from=w.angle-w.arc,to=from+w.arc*2*Math.min(1,(1-k)*2.5+.3);ctx.save();ctx.globalAlpha=k;ctx.lineCap='round';let vc=w.void;ctx.shadowBlur=30;ctx.shadowColor=w.glow||(vc?'#7b63ff':'#ff174f');ctx.strokeStyle=w.color||(vc?'#9f8cff':'#ff4d75');ctx.lineWidth=w.master?34:w.big?20:12;ctx.beginPath();ctx.arc(w.x,w.y,w.radius,from,to);ctx.stroke();ctx.strokeStyle=w.core||(vc?'#efe8ff':'#ffffff');ctx.lineWidth=w.master?10:w.big?6:3;ctx.beginPath();ctx.arc(w.x,w.y,w.radius,from+.08,to);ctx.stroke();if(w.big){ctx.strokeStyle=w.accent||(vc?'#cbb8ff':'#ffb3c2');ctx.lineWidth=4;ctx.beginPath();ctx.arc(w.x,w.y,w.radius-24,from+.2,to-.1);ctx.stroke()}ctx.restore()}}
 function compactLive(list,keep){let write=0;for(let read=0;read<list.length;read++){let item=list[read];if(keep(item))list[write++]=item}list.length=write}
-function update(dt){if(masterIntroActive()){elapsed+=dt;return}if(heartIntroActive()){blue.vx=0;blue.vy=0;blue.dash=0;blue.dashDir=null;playerStun=Math.max(playerStun,dt*1.5);}playerStun=Math.max(0,playerStun-dt);playerFreeze=Math.max(0,playerFreeze-dt);let cdm=cdMul();elapsed+=dt;if(projectionRush)updateProjectionRush(dt);if(acceleration)updateAcceleration(dt);if(accelInvuln>0)accelInvuln=Math.max(0,accelInvuln-dt);if(frameEscape){frameEscape.t-=dt;if(frameEscape.t<=0)frameEscape=null}frameEscapeCd=Math.max(0,frameEscapeCd-dt);frameEscapeGrace=Math.max(0,frameEscapeGrace-dt);if(rushTrail.length){for(let tr of rushTrail)tr.life-=dt;rushTrail=rushTrail.filter(tr=>tr.life>0)}weaponCd=Math.max(0,weaponCd-dt*cdm);skillCd=Math.max(0,skillCd-dt*cdm);skinAbilityCd=Math.max(0,skinAbilityCd-dt*cdm);skinAbilityDuration=Math.max(0,skinAbilityDuration-dt);projectionFrameCd=projectionCdTick(dt,cdm);freezeReady=Math.max(0,freezeReady-dt*cdm*(equippedSkin==='frost'&&hasApex('frost')?5/4.5:1));poisonReady=Math.max(0,poisonReady-dt*cdm*(equippedSkin==='toxic'&&hasApex('toxic')?1.25:1));let actors=[blue,...enemies];for(let e of enemies)e.wisteriaPoison=false;for(let p of poisoned)if(p.insect&&p.life>0&&p.target)p.target.wisteriaPoison=true;
+function update(dt){if(masterIntroActive()){elapsed+=dt;return}if(heartIntroActive()){blue.vx=0;blue.vy=0;blue.dash=0;blue.dashDir=null;playerStun=Math.max(playerStun,dt*1.5);}playerStun=Math.max(0,playerStun-dt);playerFreeze=Math.max(0,playerFreeze-dt);let cdm=cdMul();elapsed+=dt;apexTick(dt);if(projectionRush)updateProjectionRush(dt);if(acceleration)updateAcceleration(dt);if(accelInvuln>0)accelInvuln=Math.max(0,accelInvuln-dt);if(frameEscape){frameEscape.t-=dt;if(frameEscape.t<=0)frameEscape=null}frameEscapeCd=Math.max(0,frameEscapeCd-dt);frameEscapeGrace=Math.max(0,frameEscapeGrace-dt);if(rushTrail.length){for(let tr of rushTrail)tr.life-=dt;rushTrail=rushTrail.filter(tr=>tr.life>0)}weaponCd=Math.max(0,weaponCd-dt*cdm);skillCd=Math.max(0,skillCd-dt*cdm);skinAbilityCd=Math.max(0,skinAbilityCd-dt*cdm);skinAbilityDuration=Math.max(0,skinAbilityDuration-dt);projectionFrameCd=projectionCdTick(dt,cdm);freezeReady=Math.max(0,freezeReady-dt*cdm*(equippedSkin==='frost'&&hasApex('frost')?5/4.5:1));poisonReady=Math.max(0,poisonReady-dt*cdm*(equippedSkin==='toxic'&&hasApex('toxic')?1.25:1));let actors=[blue,...enemies];for(let e of enemies)e.wisteriaPoison=false;for(let p of poisoned)if(p.insect&&p.life>0&&p.target)p.target.wisteriaPoison=true;
  for(let b of actors){b.dashCd=Math.max(0,b.dashCd-dt);b.dash=Math.max(0,b.dash-dt);b.hitFlash=Math.max(0,b.hitFlash-dt);b.trail.push({x:b.x,y:b.y,life:1});if(b.trail.length>16)b.trail.shift();b.dashTrail.forEach(t=>t.life-=dt);b.dashTrail=b.dashTrail.filter(t=>t.life>0);if(b.dash>0){b.dashTrail.push({x:b.x,y:b.y,life:.26});if(b.dashTrail.length>22)b.dashTrail.shift()}}
  let ix=(keys['ArrowRight']||keys['d']?1:0)-(keys['ArrowLeft']||keys['a']?1:0),iy=(keys['ArrowDown']||keys['s']?1:0)-(keys['ArrowUp']||keys['w']?1:0),il=Math.hypot(ix,iy)||1;if(touchMove){ix=touchMove.x;iy=touchMove.y;il=1}
  if(equippedSkin==='projection')updateSelfProjection(dt,ix,iy);
@@ -1838,7 +1994,7 @@ ctx.fillStyle=boss?'#ff7d98':four?'#7ed9a0':th?'#e0967a':two?'#b79ae8':'#76a9c8'
 /* ===== COMBAT ALERTS · enemy tags, attack warnings, skill-ready pop-ups ===== */
 let notes=[],rdPrev=null;
 const readyNames={verdant:'SELF HEAL',void:'BLACKHOLE',frost:'ABSOLUTE ZERO',toxic:'TOXIC CLOUD',thunder:'THUNDER FLASH',inferno:'FLAME TRAIL',prism:'NOVA GUARDIANS',chrono:'TIME DOMAIN',blossom:'BLOOMING BLOSSOM',rust:'MAGNETIC FIELD',projection:'PROJECTION RUSH',abyssal:'ABYSSAL SWARM',gravebeat:'THE LAST PIECE',solar:'METEOR STRIKE'};
-const noteWeapon={saber:'IMPULSING SLASH',laser:'LASER BEAM',trap:'HOMING TRAP',disc:'SCATTERING DISCS',hammer:'RAMPAGING SMASH',razor:'FLASHY CUT',insectkatana:'BEE STING: TRUE FLUTTER'};
+const noteWeapon={saber:'IMPULSING SLASH',laser:'LASER BEAM',trap:'HOMING TRAP',disc:'SCATTERING DISCS',hammer:'RAMPAGING SMASH',razor:'FLASHY CUT',needle:'BINDED THREAD',insectkatana:'BEE STING: TRUE FLUTTER'};
 function enemyWarn(e){let a=e.attack;if(a&&a.phase!=='lunge')return 1-clamp(a.t/a.wind,0,1);if(e.dashWarn)return 1-clamp(e.dashWarn.t/e.dashWarn.wind,0,1);return null}
 function drawEnemyTag(e){let name=e.iceDemon?'ICE DEMON':e.type?FOES[e.type].name:stage===0?'DUMMY':'RED',ally=!!e.shadowAlly,pct=clamp(e.hp/e.max,0,1),k=enemyWarn(e),t=elapsed,x=e.x,y=e.type==='master'?Math.max(e.y-e.r-24,70):e.y-e.r-24,bw=e.type==='master'?170:66,hw=bw/2;
  if(ally)name='VOID \u00b7 '+name;
@@ -4843,7 +4999,7 @@ window.addEventListener('pointerdown',()=>{initAudio();if(musicTrack==='off'&&st
 window.addEventListener('keydown',e=>{let k=e.key.length===1?e.key.toLowerCase():e.key;if([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault();if(typeof heartIntroActive==='function'&&heartIntroActive()&&k!=='Escape')return;keys[k]=true;if(trial2CardPending && (k==='1'||k==='2'||k==='3')){let idx=+k-1;if(trial2Cards[idx]){trial2Cards[idx].apply();waveCardAfterPick();}return}if(shadowSystemOpen){if(k==='m'||k==='Escape'){hideShadowSystem();return}if(k==='1'||k==='2'||k==='3'||k==='4'){let btn=document.querySelector('[data-sys="'+k+'"]');if(btn)btn.click();return}return}if(k==='Escape'){if($('resetConfirm').style.display==='flex')menu();else if(state==='playing')pause();else if(state==='paused')resume()}if(k===' '&&state==='playing'&&equippedWeapon==='basic'&&equippedSkin!=='projection'){let x=(keys['ArrowRight']||keys.d?1:0)-(keys['ArrowLeft']||keys.a?1:0),y=(keys['ArrowDown']||keys.s?1:0)-(keys['ArrowUp']||keys.w?1:0);if(!x&&!y){x=blue.vx;y=blue.vy;if(Math.hypot(x,y)<.5){let t=nearestEnemy();if(t){x=t.x-blue.x;y=t.y-blue.y}}}dash(blue,{x,y})}if(k==='j'){if(equippedSkin==='projection')startFrameEscape();else firePrimary()}if(k==='k'){if(equippedSkin==='projection')startAcceleration();else useSkill()}if(k==='q')useSkinAbility();if(k==='m'&&!shadowSystemOpen)showShadowSystem();});
 window.addEventListener('keyup',e=>{keys[e.key.length===1?e.key.toLowerCase():e.key]=false});
 $('devCodeBtn').onclick=()=>{initAudio();setMusic('menu'); $('devCodeResult').textContent='Enter a code above to redeem its reward.';$('devCodeResult').style.color='';$('devPassword').value='';show('devcode');$('devPassword').focus()};$('devSubmit').onclick=submitDeveloperCode;$('devPassword').addEventListener('keydown',e=>{if(e.key==='Enter')submitDeveloperCode()});$('devBack').onclick=menu;
-$('startBtn').onclick=()=>{initAudio();openPlay();setMusic('menu')};$('skinsBtn').onclick=()=>{initAudio();setMusic('menu');openSkins()};$('pullSkinBtn').onclick=pullSkin;$('pull10Btn').onclick=pullSkin10;$('skinsBack').onclick=menu;$('weaponsBtn').onclick=()=>{initAudio();setMusic('menu');openWeapons()};$('weaponsBack').onclick=menu;$('stageBack').onclick=()=>show('playmode');$('pauseBtn').onclick=pause;$('resumeBtn').onclick=resume;$('pauseOptionsBtn').onclick=()=>openOptions(true);$('restartBtn').onclick=()=>{if(stage===0)startTraining();else start()};$('menuBtn').onclick=menu;$('againBtn').onclick=()=>{gameMode='campaign';openPlay()};$('resultMenuBtn').onclick=menu;
+$('startBtn').onclick=()=>{initAudio();openPlay();setMusic('menu')};$('skinsBtn').onclick=()=>{initAudio();setMusic('menu');openSkins()};$('pullSkinBtn').onclick=pullSkin;$('pull10Btn').onclick=pullSkin10;$('skinsBack').onclick=menu;$('skinselTreesBtn').onclick=()=>{initAudio();openSkillTrees('skinsel',typeof selSkin!=='undefined'?selSkin:null)};$('skilltreesBack').onclick=()=>{if(stSkillReturn==='skinsel'){if(stSkin)selSkin=stSkin;openSkinSel()}else if(stSkillReturn==='skins')openSkins();else menu()};document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('skilltrees').style.display==='flex'){e.stopImmediatePropagation();$('skilltreesBack').click()}},true);$('weaponsBtn').onclick=()=>{initAudio();setMusic('menu');openWeapons()};$('weaponsBack').onclick=menu;$('stageBack').onclick=()=>show('playmode');$('pauseBtn').onclick=pause;$('resumeBtn').onclick=resume;$('pauseOptionsBtn').onclick=()=>openOptions(true);$('restartBtn').onclick=()=>{if(stage===0)startTraining();else start()};$('menuBtn').onclick=menu;$('againBtn').onclick=()=>{gameMode='campaign';openPlay()};$('resultMenuBtn').onclick=menu;
 $('optionsBtn').onclick=()=>openOptions(false);$('backOptions').onclick=()=>{if(optionsReturnToPause){show('pause');stopMusic()}else{show('menu');setMusic('menu')}optionsReturnToPause=false};$('fx').value=fx;$('fps').value=String(fpsSetting);$('fx').onchange=e=>{fx=e.target.value;localStorage.setItem('neonOrbitFX',fx);applyQuality()};$('fps').onchange=e=>{fpsSetting=Number(e.target.value);localStorage.setItem('neonOrbitFPS',String(fpsSetting))};$('musicVolume').value=musicVolume;$('musicMute').checked=musicMuted;$('musicVolume').oninput=e=>{musicVolume=Number(e.target.value);localStorage.setItem('neonOrbitMusicVolume',String(musicVolume));applyMusicSettings()};$('musicMute').onchange=e=>{musicMuted=e.target.checked;localStorage.setItem('neonOrbitMusicMuted',String(musicMuted));applyMusicSettings()};
 $('sfxMute').onchange=e=>{sfxMuted=e.target.checked;applySfxSettings();sfx('click')};$('sfxVolume').oninput=e=>{sfxVolume=Number(e.target.value);applySfxSettings()};$('sfxVolume').onchange=e=>{sfx('click')};
 $('accShake').onchange=e=>{accShake=e.target.checked;saveAccessibility()};$('accFlash').onchange=e=>{accFlash=e.target.checked;saveAccessibility()};
@@ -5100,6 +5256,7 @@ $('accurateDescensionChooseBtn').onclick=()=>{let s=$('accurateDescensionSelect'
 skinData.eclipse={name:'KING OF CURSES',color:'#ff1f4f',glow:'#ff4d75',accent:'#ffb3c2',effect:''};
 skinRarity.eclipse='Secret';readyNames.eclipse='MALEVOLENT SHRINE';noteWeapon.basic='OPEN FURNACE';
 const ECL={hp:200,cutDmg:20,cutCd:2,lanceDmg:100,lanceCd:20,lanceR:280,burnDmg:5,burnTicks:5,domDur:35,domTick:.5,domDmg:5,domCd:80,domCharge:4,flurryCd:10,flurryDmg:2};
+function eclDomDur(){return ECL.domDur+(hasApex('eclipse')?5:0)}
 let ecl={cuts:[],lances:[],booms:[],burns:[],blasts:[],scorches:[],slices:[],charge:null,flurry:null,cutHold:0,cutHoldArmed:false,cutHoldUsed:false,disgrace:null,disgraceUsed:false,dom:null,domCharge:0,domChargeMax:0,amb:0,spawn:0};
 const isEcl=()=>equippedSkin==='eclipse';
 function eclClear(){for(let a of _sectionSfx){try{a.pause()}catch(e){}}_sectionSfx=[];ecl={cuts:[],lances:[],booms:[],burns:[],blasts:[],scorches:[],slices:[],charge:null,flurry:null,cutHold:0,cutHoldArmed:false,cutHoldUsed:false,disgrace:null,disgraceUsed:false,dom:null,domCharge:0,domChargeMax:0,amb:0,spawn:0}}
@@ -5214,13 +5371,13 @@ function eclipseUpdate(dt){
    if(l.x<40||l.x>W-40||l.y<40||l.y>H-40||enemies.some(e=>e.hp>0&&Math.hypot(e.x-l.x,e.y-l.y)<e.r+20)){l.done=true;eclExplode(clamp(l.x,40,W-40),clamp(l.y,40,H-40))}}
   for(let i=0;i<3;i++)particles.push({x:l.x-l.dx*20+(Math.random()-.5)*16,y:l.y-l.dy*20+(Math.random()-.5)*16,vx:-l.dx*3+(Math.random()-.5)*3,vy:-l.dy*3+(Math.random()-.5)*3,life:.45,max:.45,size:2+Math.random()*3,color:['#ffd978','#ff8a3d','#ff3d1a'][i],shape:'flare'})}
  ecl.lances=ecl.lances.filter(l=>!l.done);
- for(let b of ecl.burns){b.t+=dt;while(b.ticks<ECL.burnTicks&&b.t>=b.ticks+1-1e-6&&b.e.hp>0&&state==='playing'){b.ticks++;damage(b.e,ECL.burnDmg,b.e.x,b.e.y,'BURN','#ff9d4d')}}
- ecl.burns=ecl.burns.filter(b=>b.ticks<ECL.burnTicks&&b.e.hp>0);
+ for(let b of ecl.burns){b.t+=dt;let burnTicks=hasApex('eclipse')?ECL.burnTicks+2:ECL.burnTicks;while(b.ticks<burnTicks&&b.t>=b.ticks+1-1e-6&&b.e.hp>0&&state==='playing'){b.ticks++;damage(b.e,ECL.burnDmg,b.e.x,b.e.y,'BURN','#ff9d4d')}}
+ ecl.burns=ecl.burns.filter(b=>b.ticks<(hasApex('eclipse')?ECL.burnTicks+2:ECL.burnTicks)&&b.e.hp>0);
  let dm=ecl.dom;if(dm&&state==='playing'){dm.t+=dt;
   ecl.spawn-=dt;while(ecl.spawn<=0){ecl.spawn+=fx==='low'?.16:fx==='medium'?.085:.045;slice(Math.random()*W,Math.random()*H,Math.random()*Math.PI,140+Math.random()*520,2+Math.random()*5,.2+Math.random()*.16)}
   // Everything hostile is cut, wherever it is: enemies take damage and their shots are sliced out of the air.
   for(let q of enemyShots){burst(q.x,q.y,'#fff6d8',14,7,'shard');slice(q.x,q.y,Math.random()*Math.PI,130,5,.22)}enemyShots=[];
-  let total=Math.round(ECL.domDur/ECL.domTick);
+  let total=Math.round(eclDomDur()/ECL.domTick);
   while(dm.ticks<total&&dm.t>=(dm.ticks+1)*ECL.domTick-1e-6&&state==='playing'){dm.ticks++;playDismantleCut(.3);for(let e of enemies){if(e.hp<=0)continue;let a=Math.random()*Math.PI;for(let i=0;i<3;i++)slice(e.x+(Math.random()-.5)*e.r,e.y+(Math.random()-.5)*e.r,a+i*1.05,e.r*3+Math.random()*80,7,.28);damage(e,ECL.domDmg,e.x+(Math.random()-.5)*50,e.y,'ECLIPSE','#fff6d8');}}
   if(dm.ticks>=total){ecl.dom=null;ring(W/2,H/2,'#fff6d8',700,'plain');toast('MALEVOLENT SHRINE FADES');if(state==='playing')setMusic(stageBattleTrack())}}}
 {const _fp=firePrimary,_sk=useSkill,_pow=useSkinAbility,_up=update,_snap=snapReady,_hud=updateHud,_dmg=damage;
@@ -5232,7 +5389,7 @@ function eclipseUpdate(dt){
  updateHud=function(){_hud();if(!isEcl())return;let cd=v=>v>0?v.toFixed(1)+'s':'READY';
   $('controlHint').textContent='J DISMANTLE · K OPEN FURNACE · Q MALEVOLENT SHRINE · SPACE DASH';$('weaponHud').textContent='WEAPONS SEALED';
   $('skillHud').textContent='J DISMANTLE '+cd(weaponCd)+' · K OPEN FURNACE '+cd(skillCd);
-  $('skinAbilityHud').textContent='Q MALEVOLENT SHRINE · '+(ecl.domCharge>0?'CHARGING '+ecl.domCharge.toFixed(1)+'s':ecl.dom?'ACTIVE '+Math.max(0,ECL.domDur-ecl.dom.t).toFixed(1)+'s':cd(skinAbilityCd));
+  $('skinAbilityHud').textContent='Q MALEVOLENT SHRINE · '+(ecl.domCharge>0?'CHARGING '+ecl.domCharge.toFixed(1)+'s':ecl.dom?'ACTIVE '+Math.max(0,eclDomDur()-ecl.dom.t).toFixed(1)+'s':cd(skinAbilityCd));
   $('skinPassiveHud').textContent='PASSIVE · 200 HP · 30% DODGE · THE DISGRACED ONE'+(ecl.disgrace?' · SURGE '+ecl.disgrace.t.toFixed(1)+'s':'')+(ecl.flurry?' · FLURRY':'')};
  // Passive (King of Curses): 30% chance to dodge incoming damage.
  damage=function(t,a,x,y,l,c){if(isEcl()&&t===blue){
@@ -5264,7 +5421,7 @@ function drawEclFront(b){let t=elapsed,r=b.r,pulse=.5+.5*Math.sin(t*4);ctx.save(
  ctx.shadowBlur=14+pulse*10;ctx.shadowColor='#ff4d75';ctx.strokeStyle='#ffffff';ctx.lineWidth=1.9;ctx.beginPath();ctx.arc(0,0,r-1,0,TAU);ctx.stroke();ctx.shadowBlur=0;
  if(b.hitFlash>0){ctx.globalCompositeOperation='lighter';ctx.globalAlpha=.45;ctx.strokeStyle='#ffffff';ctx.lineWidth=2.4;ctx.beginPath();ctx.arc(0,0,r+3,0,TAU);ctx.stroke();ctx.globalAlpha=1;}ctx.restore();}
 {const _db=drawBall;drawBall=function(b,isBlue){let on=isBlue&&isEcl()&&state!=='menu'&&state!=='stages';if(on)drawEclBack(b);_db(b,isBlue);if(on)drawEclFront(b)}}
-function drawDomainSky(){let d=ecl.dom,t=elapsed,k=Math.min(1,d.t/.6)*Math.min(1,(ECL.domDur-d.t)/.8+.15),cx=W/2,horizon=H*.555,sunY=horizon-H*.105;ctx.save();
+function drawDomainSky(){let d=ecl.dom,t=elapsed,k=Math.min(1,d.t/.6)*Math.min(1,(eclDomDur()-d.t)/.8+.15),cx=W/2,horizon=H*.555,sunY=horizon-H*.105;ctx.save();
  ctx.globalAlpha=k;
  /* ── blood-red sky: deep crimson overhead, molten scarlet at the horizon ── */
  let sky=ctx.createLinearGradient(0,0,0,horizon);
@@ -5370,7 +5527,7 @@ function drawLanceShape(x,s){ctx.save();ctx.translate(x,0);ctx.scale(s,s);ctx.fi
 {const _dw=drawWeaponEffects;drawWeaponEffects=function(){_dw();if(state!=='menu'&&state!=='stages')drawEclipseEffects()}}
 // Screen-space title card and duration bar for the ultimate.
 function drawDomainHud(){let d=ecl.dom,T=d.t;ctx.save();ctx.setTransform(RS,0,0,RS,0,0);ctx.textAlign='center';
- let left=clamp(1-T/ECL.domDur,0,1);ctx.shadowBlur=14;ctx.shadowColor='#ffd978';ctx.fillStyle='#1a0d3acc';ctx.fillRect(CW/2-180,104,360,5);ctx.fillStyle='#ffd978';ctx.fillRect(CW/2-180*left,104,360*left,5);ctx.font='bold 11px Segoe UI';ctx.fillStyle='#fff6d8';ctx.fillText('MALEVOLENT SHRINE  ·  '+Math.max(0,ECL.domDur-T).toFixed(1)+'s',CW/2,124);
+ let left=clamp(1-T/eclDomDur(),0,1);ctx.shadowBlur=14;ctx.shadowColor='#ffd978';ctx.fillStyle='#1a0d3acc';ctx.fillRect(CW/2-180,104,360,5);ctx.fillStyle='#ffd978';ctx.fillRect(CW/2-180*left,104,360*left,5);ctx.font='bold 11px Segoe UI';ctx.fillStyle='#fff6d8';ctx.fillText('MALEVOLENT SHRINE  ·  '+Math.max(0,eclDomDur()-T).toFixed(1)+'s',CW/2,124);
  if(T<1.5){let a=T<.2?T/.2:T>1.1?(1.5-T)/.4:1,y=CH*.74,sl=1-Math.pow(1-clamp(T/.35,0,1),3);ctx.globalAlpha=a*.85;ctx.fillStyle='#05020f';ctx.fillRect(0,y-58,CW*sl,112);ctx.globalAlpha=a;ctx.fillStyle='#ffd978';ctx.fillRect(0,y-58,CW*sl,2);ctx.fillRect(CW*(1-sl),y+52,CW*sl,2);
   ctx.font='bold 13px Segoe UI';ctx.fillStyle='#c9b8ff';ctx.fillText('K I N G   O F   C U R S E S',CW/2,y-26);ctx.shadowBlur=34;ctx.font='900 '+Math.round(52+10*(1-sl))+'px Segoe UI';ctx.fillStyle='#ffffff';ctx.fillText('MALEVOLENT SHRINE',CW/2,y+30)}
  if(T<.35){ctx.globalAlpha=(1-T/.35)*flashMul();ctx.fillStyle='#fff6d8';ctx.fillRect(0,0,CW,CH)}ctx.restore()}
@@ -5495,7 +5652,7 @@ const arenaCache=document.createElement('canvas'),arenaCtx=arenaCache.getContext
 {const _f=drawThunderAura;drawThunderAura=function(){if(!Q.lite)return _f();ctx.save();ctx.strokeStyle='#ffe45c';ctx.lineWidth=2;ctx.globalAlpha=.75;ctx.beginPath();ctx.arc(blue.x,blue.y,blue.r+27,-Math.PI/2,-Math.PI/2+TAU*clamp(1-thunderTimer/10,0,1));ctx.stroke();if(skinAbilityDuration>0)hoop(blue.x,blue.y,blue.r+12,'#fff6a8',3,.9);ctx.restore()}}
 {const _f=drawToxicCloud;drawToxicCloud=function(c){if(!Q.lite)return _f(c);let a=clamp(c.life/.9,0,1);ctx.save();disc2(c.x,c.y,c.radius,'#6fd40a',.2*a);hoop(c.x,c.y,c.radius,'#c7ff35',2.5,.85*a);ctx.restore()}}
 {const _f=drawBlackhole;drawBlackhole=function(h){if(!Q.lite)return _f(h);let a=clamp(h.life/.6,0,1),g=clamp((h.age||0)/.55,0,1);ctx.save();disc2(h.x,h.y,h.radius*g,'#3c0a6e',.18*a);hoop(h.x,h.y,h.radius*g,'#ed5cff',1.5,.5*a);hoop(h.x,h.y,h.radius*g*(1-(elapsed*.7)%1),'#6ef0ff',2,.45*a);disc2(h.x,h.y,22*g*a,'#000000',1);hoop(h.x,h.y,24*g*a,'#ffd27a',3,a);ctx.restore()}}
-{const _f=drawDomainSky;drawDomainSky=function(){if(!Q.lite)return _f();let d=ecl.dom,t=elapsed,k=Math.min(1,d.t/.6)*Math.min(1,(ECL.domDur-d.t)/.8+.15),cx=W/2,horizon=H*.555,sunY=horizon-H*.105;ctx.save();ctx.globalAlpha=k;
+{const _f=drawDomainSky;drawDomainSky=function(){if(!Q.lite)return _f();let d=ecl.dom,t=elapsed,k=Math.min(1,d.t/.6)*Math.min(1,(eclDomDur()-d.t)/.8+.15),cx=W/2,horizon=H*.555,sunY=horizon-H*.105;ctx.save();ctx.globalAlpha=k;
  let sky=ctx.createLinearGradient(0,0,0,horizon);sky.addColorStop(0,'#2b0410');sky.addColorStop(.5,'#9a1828');sky.addColorStop(.82,'#e64a40');sky.addColorStop(.95,'#ff9a70');sky.addColorStop(1,'#8d1220');ctx.fillStyle=sky;ctx.fillRect(-40,-40,W+80,horizon+80);
  let halo=ctx.createRadialGradient(cx,sunY,4,cx,sunY,H*.4);halo.addColorStop(0,'rgba(255,210,160,.55)');halo.addColorStop(.45,'rgba(210,50,44,.18)');halo.addColorStop(1,'rgba(120,10,20,0)');ctx.fillStyle=halo;ctx.fillRect(cx-W*.5,sunY-H*.5,W,H);
  disc2(cx,sunY,H*.058,'#ff7a50',k*.9);hoop(cx,sunY,H*.058,'#ffd2a8',1.5,k*.7);ctx.globalAlpha=k;
@@ -5624,9 +5781,8 @@ function renderSkinInfo(){let id=selSkin,sk=skinData[id],info=SKIN_INFO[id]||{},
  $('spActive').innerHTML=info.a&&info.a.length?'<b>'+info.a[0]+'</b>'+info.a[1]:'<em>This core has no active power.</em>';
  $('spActiveTag').textContent=(info.a&&info.a.length)?'ACTIVE · Q KEY'+(info.a[2]?' · '+info.a[2]+'s COOLDOWN':''):'NO ACTIVE POWER · Q LOCKED';
  let ks=(id==='eclipse'||id==='pride'||id==='shadow'||id==='insecthashira'||id==='projection')?null:KS[KS[id]?id:'pale'];$('spKatBox').style.display=ks?'block':'none';if(ks)$('spKat').innerHTML='<b>'+ks.name+'</b>'+(ks.desc||'')+'<br><small>Used when the Katana is equipped · '+ks.cd+'s cooldown.</small>';
- let shb=$('skinShards');if(shb)shb.style.display=(id==='pride'||id==='eclipse'||id==='shadow'||id==='projection')?'none':'';
   let eb=$('spEquip');eb.disabled=!owned||equippedSkin===id;
-  updateShardLabels();renderSkinTree();eb.textContent=equippedSkin===id?'EQUIPPED':owned?'EQUIP THIS SKIN':(id==='pride'?'EXCLUSIVE - CLEAR TRIAL 1':id==='shadow'?'EXCLUSIVE - CLEAR TRIAL 2':id==='insecthashira'?'EXCLUSIVE - CLEAR TRIAL 3':'LOCKED - PULL IT IN GACHA')}
+  updateShardLabels();eb.textContent=equippedSkin===id?'EQUIPPED':owned?'EQUIP THIS SKIN':(id==='pride'?'EXCLUSIVE - CLEAR TRIAL 1':id==='shadow'?'EXCLUSIVE - CLEAR TRIAL 2':id==='insecthashira'?'EXCLUSIVE - CLEAR TRIAL 3':'LOCKED - PULL IT IN GACHA')}
 $('spEquip').onclick=()=>{if(!ownedSkins.includes(selSkin)||equippedSkin===selSkin)return;if(selSkin==='insecthashira'&&!ownedWeapons.includes('insectkatana')){toast('INSECT HASHIRA REQUIRES THE INSECT KATANA');return}equippedSkin=selSkin;let weaponChanged=false;if(selSkin==='insecthashira'){if(equippedWeapon!=='insectkatana'){equippedWeapon='insectkatana';weaponChanged=true}}else if(equippedWeapon==='insectkatana'){equippedWeapon='basic';weaponChanged=true}if(newSkins.includes(selSkin)){newSkins=newSkins.filter(x=>x!==selSkin);saveNewSkins()}saveSkins();if(weaponChanged){saveEconomy();renderWeapons();if(typeof renderSkinInfo==='function')renderSkinInfo()}renderSkinSel();toast(skinData[selSkin].name.toUpperCase()+' EQUIPPED'+(weaponChanged?(selSkin==='insecthashira'?' - INSECT KATANA EQUIPPED':' - INSECT KATANA SEALED'):''))};
 $('skinSelBtn').onclick=()=>{initAudio();setMusic('menu');openSkinSel()};$('skinselBack').onclick=menu;
 function previewLoop(ts){if($('skinsel').style.display==='none'){prevRaf=0;return}
@@ -5708,7 +5864,7 @@ if(TOUCH){document.documentElement.classList.add('touch');
   for(let ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,e=>{if(e.pointerId!==id)return;id=null;b.classList.remove('down');if(k==='J'){attackHeld=false;keys.j=false}})}
  // Holding ATTACK keeps firing (the hammer instead charges until released).
  {const _u=update;update=function(dt){if(attackHeld&&equippedWeapon!=='hammer'&&weaponCd<=0&&!(equippedWeapon==='trap'&&traps.length>=5))firePrimary();_u(dt)}}
- const NAMES={saber:['SLASH','IMPULSE'],laser:['SHOOT','BEAM'],trap:['TRAP','HOMING'],disc:['DISC','SCATTER'],hammer:['HOLD','RAMPAGE'],sunaxe:['HOLD','NO SKILL'],katana:['SLASH','SKILL'],insectkatana:['THRUST','STING'],razor:['SWING','CUT']};
+ const NAMES={saber:['SLASH','IMPULSE'],laser:['SHOOT','BEAM'],trap:['TRAP','HOMING'],disc:['DISC','SCATTER'],hammer:['HOLD','RAMPAGE'],sunaxe:['HOLD','NO SKILL'],katana:['SLASH','SKILL'],insectkatana:['THRUST','STING'],razor:['SWING','CUT'],needle:['THRUST','BIND'],coil:['ZAP','STORM'],seeker:['BOLT','SALVO'],rail:['HOLD','OVERCHARGE']};
  const POWER={verdant:'HEAL',void:'HOLE',frost:'ZERO',shadow:'SEAL',toxic:'CLOUD',thunder:'FLASH',inferno:'TRAIL',prism:'NOVA',chrono:'DOMAIN',blossom:'BLOOM',rust:'FIELD',projection:'FRAME',abyssal:'CHOIR', gravebeat:'LAST PIECE',solar:'METEOR',eclipse:'SHRINE'};
  const btnC={};const setBtn=(k,show,name,cd)=>{let b=$('t'+k),c=btnC[k]||(btnC[k]={}),sd=show?'flex':'none';if(c.d!==sd){b.style.display=sd;c.d=sd}if(!show)return;if(c.n!==name){b.firstChild.textContent=name;c.n=name}let tx=cd>0?(cd<10?cd.toFixed(1):Math.ceil(cd))+'s':'';if(c.t!==tx){b.lastChild.textContent=tx;c.t=tx}let cl=cd>0;if(c.c!==cl){b.classList.toggle('cool',cl);c.c=cl}};
  {const _r=render;render=function(){_r();let on=state==='playing'&&!portrait(),was=ui.style.display==='block';if(was!==on)ui.style.display=on?'block':'none';
@@ -5755,15 +5911,19 @@ function summonFx(id,rar,dup,opts){let ri=['Common','Rare','Epic','Legendary','M
    if(t>T){g.fillStyle='#8ea9c7';g.font='12px Segoe UI,sans-serif';g.fillText(opts&&opts.total?(opts.idx<opts.total?'CLICK FOR NEXT':'CLICK TO SEE ALL'):'CLICK TO CLOSE',cx,h-30)}g.globalAlpha=1}
   g.globalCompositeOperation='lighter';for(let i=ps.length-1;i>=0;i--){let p=ps[i];if(p.in){let dx=cx-p.x,dy=cy-p.y,d=Math.hypot(dx,dy);p.x+=dx*.035*(1+k*2);p.y+=dy*.035*(1+k*2);if(d<12||t>=Tc){ps.splice(i,1);continue}}else{p.x+=p.vx;p.y+=p.vy;p.vx*=.97;p.vy*=.97;p.vy+=.03;p.k+=.012;if(p.k>1){ps.splice(i,1);continue}}g.globalAlpha=p.in?.9:1-p.k;g.fillStyle=p.c;g.fillRect(p.x-p.s,p.y-p.s,p.s*2,p.s*2)}g.globalAlpha=1})()}
 // --- Weapon selection (same layout as skin selection)
-const WP_ORDER=['basic','saber','hammer','sunaxe','katana','insectkatana','laser','trap','disc','razor'];let wpSel='basic',wpRaf=0,wpT=0,wpPrevT=0;const wpx=$('wpPrev').getContext('2d');
+const WP_ORDER=['basic','saber','hammer','sunaxe','katana','insectkatana','needle','laser','trap','disc','razor','coil','seeker','rail'];let wpSel='basic',wpRaf=0,wpT=0,wpPrevT=0;const wpx=$('wpPrev').getContext('2d');
 openWeapons=function(){wpSel=isPride()?'sunaxe':isShadow()?'razor':(weaponData[equippedWeapon]?equippedWeapon:'basic');renderWeapons();show('weapons');if(!wpRaf){wpPrevT=performance.now();wpRaf=requestAnimationFrame(wpLoop)}}
 renderWeapons=function(){updateCoinLabels();let list=$('wpList');list.innerHTML='';let sk=currentSkin(),pride=isPride(),shadow=isShadow();
- for(let type of ['Melee','Range']){list.appendChild(rarityHead(type==='Melee'?'⚔ MELEE':'➤ RANGE',''));for(let id of WP_ORDER.filter(k=>weaponData[k]&&weaponData[k].type===type)){let w=weaponData[id],owned=ownedWeapons.includes(id),b=document.createElement('button');let prideOnly=id==='sunaxe'&&!pride,prideSealed=pride&&id!=='sunaxe',shadowSealed=shadow&&id!=='razor';b.className='selcard'+(id===wpSel?' on':'');b.style.setProperty('--c',sk.color);let note=equippedWeapon===id?(id==='razor'?(razorVariant==='shadow'?'EQUIPPED · SHADOW':'EQUIPPED · NORMAL'):'EQUIPPED'):shadowSealed?'SEALED · SHADOW MONARCH WIELDS ONLY MONO RAZORS':prideSealed?'SEALED · PRIDE ONLY WIELDS SUN AXE':prideOnly?'🔒 ONLY THE PRIDE CAN WIELD THIS':owned?'OWNED':(id==='insectkatana'&&!ownedSkins.includes('insecthashira')?'🔒 INSECT HASHIRA':id==='insectkatana'?w.cost+' ◈':id==='katana'&&!katanaUnlocked()?'🔒 STAGE 10 BOSS':id==='razor'&&!razorUnlocked()?'🔒 CH.2 STAGE 10':'🔒 '+w.cost+' ◈');b.innerHTML='<span class="orb" style="background:radial-gradient(circle at 35% 30%,#fff,'+sk.color+' 32%,'+sk.glow+');opacity:'+((owned||id==='sunaxe'||id==='razor')&&!prideOnly&&!prideSealed&&!shadowSealed?1:.4)+'"></span><span><strong style="color:'+sk.color+'">'+w.name+'</strong><small>'+note+' · '+w.kind.toUpperCase()+' · '+(type==='Melee'?'⚔':'➤')+'</small></span>';b.onclick=()=>{wpSel=id;renderWeapons()};list.appendChild(b)}}
+ for(let type of ['Melee','Range']){list.appendChild(rarityHead(type==='Melee'?'⚔ MELEE':'➤ RANGE',''));for(let id of WP_ORDER.filter(k=>weaponData[k]&&weaponData[k].type===type)){let w=weaponData[id],owned=ownedWeapons.includes(id),b=document.createElement('button');let prideOnly=id==='sunaxe'&&!pride,prideSealed=pride&&id!=='sunaxe',shadowSealed=shadow&&id!=='razor';b.className='selcard'+(id===wpSel?' on':'');b.style.setProperty('--c',sk.color);let note=equippedWeapon===id?(id==='razor'?(razorVariant==='shadow'?'EQUIPPED · SHADOW':'EQUIPPED · NORMAL'):'EQUIPPED'):shadowSealed?'SEALED · SHADOW MONARCH WIELDS ONLY MONO RAZORS':prideSealed?'SEALED · PRIDE ONLY WIELDS SUN AXE':prideOnly?'🔒 ONLY THE PRIDE CAN WIELD THIS':owned?'OWNED':(id==='insectkatana'&&!ownedSkins.includes('insecthashira')?'🔒 INSECT HASHIRA':id==='insectkatana'?w.cost+' ◈':id==='katana'&&!katanaUnlocked()?'🔒 STAGE 10 BOSS':id==='razor'&&!razorUnlocked()?'🔒 CH.2 STAGE 10':'🔒 '+w.cost+' ◈');b.innerHTML='<span class="orb" style="background:radial-gradient(circle at 35% 30%,#fff,'+sk.color+' 32%,'+sk.glow+');opacity:'+((owned||id==='sunaxe'||id==='razor')&&!prideOnly&&!prideSealed&&!shadowSealed?1:.4)+'"></span><span><strong style="color:'+sk.color+'">'+w.name+'</strong><small>'+note+(owned?' · LV.'+weaponLevel(id):'')+' · '+w.kind.toUpperCase()+' · '+(type==='Melee'?'⚔':'➤')+'</small></span>';b.onclick=()=>{wpSel=id;renderWeapons()};list.appendChild(b)}}
  let w=weaponData[wpSel],owned=ownedWeapons.includes(wpSel),katanaLocked=(wpSel==='katana'&&!katanaUnlocked()),razorLocked=(wpSel==='razor'&&!razorUnlocked()&&!isShadow()),prideOnly=wpSel==='sunaxe'&&!pride,prideSealed=pride&&wpSel!=='sunaxe',shadowSealed=shadow&&wpSel!=='razor',insectKatana=wpSel==='insectkatana',insectSkinUnlocked=ownedSkins.includes('insecthashira'),insectBlocked=insectKatana&&(owned?!ikCanWield():!insectSkinUnlocked);
  let spec=wpSel==='razor'?RAZOR_SPECS[razorVariant==='shadow'?'shadow':'normal']:null;
  $('wpName').textContent=spec?spec.title:w.name;$('wpName').style.color=spec?spec.tone:sk.color;
  $('wpRar').textContent=spec?spec.rarity:w.type.toUpperCase()+' · '+w.kind.toUpperCase()+(shadowSealed?' · SEALED BY THE SHADOW MONARCH':prideOnly?' · PRIDE EXCLUSIVE':prideSealed?' · SEALED BY THE PRIDE':owned?'':(coins>=w.cost?' · BUY '+w.cost+' ◈':' · NEED '+w.cost+' ◈'));
  $('wpStats').innerHTML='<div class="wpgrid"><div class="wpstat"><em>Attack</em><b>'+w.attack+'</b></div><div class="wpstat"><em>Damage</em><b>'+w.damage+'</b></div><div class="wpstat"><em>Cooldown</em><b>'+w.cooldown+'</b></div><div class="wpstat"><em>Range</em><b>'+w.range+'</b></div><div class="wpstat wide"><em>Skill</em><b>'+(w.cleanName||w.skill||'—')+'</b></div></div>';
+ let lv=weaponLevel(wpSel),lvMax=lv>=WEAPON_MAX_LEVEL,lvCost=weaponUpgradeCost(wpSel),lvPct=(lv-1)*WEAPON_LEVEL_PCT,nextPct=lv*WEAPON_LEVEL_PCT,pips='';for(let i=1;i<=WEAPON_MAX_LEVEL;i++)pips+='<i class="'+(i<=lv?(lvMax?' max':' on'):'')+'"></i>';
+ let lbox=$('wpLevel');
+ if(lbox)lbox.innerHTML='<div class="wplvhead"><b>LV. '+lv+' / '+WEAPON_MAX_LEVEL+'</b><span>+'+lvPct+'% DAMAGE'+(lvMax?' · MAX':'')+'</span></div><div class="wplvpips">'+pips+'</div>'+(lvMax?'<div class="wplvfoot"><em>MAX LEVEL REACHED</em></div>':'<div class="wplvfoot"><span>'+(owned?'NEXT LV. '+(lv+1)+' · +'+nextPct+'% DAMAGE':'OWN THIS WEAPON TO UPGRADE')+'</span>'+(owned?'<button class="treebuy" type="button" id="wpUpgradeBtn"'+(coins>=lvCost?'':' disabled')+'>UPGRADE · '+lvCost+' ◈</button>':'')+'</div>');
+ let ub=$('wpUpgradeBtn');if(ub)ub.onclick=()=>{upgradeWeapon(wpSel)};
  if(spec){
   $('wpMoves').innerHTML='<b style="color:'+spec.tone+'">'+spec.label+' · '+spec.title+'</b><div class="moveline"><em>PRIMARY</em><span>'+spec.primary+'</span></div><div class="moveline"><em>PASSIVE</em><span style="color:'+spec.tone+'">'+spec.passive+'</span></div><div class="moveline"><em>SKILL</em><span>'+spec.skill+'</span></div><div class="moveline"><em>LORE</em><span style="color:'+spec.tone+';opacity:.9">'+spec.desc+'</span></div>';
  }else{
@@ -5861,6 +6021,16 @@ function wpDraw(dt){let g=wpx,sk=currentSkin(),t=wpT+=dt,c=120,id=wpSel,bx=c-34,
  else if(id==='laser'){g.fillRect(bx+22,by-6,38,12);if(ph>.35&&ph<.8){g.lineWidth=7;g.beginPath();g.moveTo(bx+60,by);g.lineTo(230,by);g.stroke();g.strokeStyle='#fff';g.lineWidth=2;g.stroke()}}
  else if(id==='trap'){g.lineWidth=3;for(let i=0;i<3;i++){let x=bx+54+i*30,y=by+28-i*26;g.beginPath();g.arc(x,y,9,0,6.283);g.fill();g.save();g.translate(x,y);g.rotate(t*(1+i*.4));g.strokeRect(-14,-14,28,28);g.restore()}}
  else if(id==='disc'){let a=ph*6.283,x=bx+60+Math.cos(a)*70-70*(1-Math.cos(a))*.2,y=by+Math.sin(a)*34;g.lineWidth=4;g.save();g.translate(x,y);g.rotate(t*10);g.beginPath();g.arc(0,0,15,0,6.283);g.stroke();g.beginPath();g.moveTo(-15,0);g.lineTo(15,0);g.moveTo(0,-15);g.lineTo(0,15);g.stroke();g.restore()}
+ else if(id==='needle'){let pts=[];for(let i=0;i<=24;i++){let q=i/24*TAU+ph*TAU;pts.push([bx+30+Math.sin(q)*66,by+Math.sin(2*q)*36])}
+   g.save();g.globalCompositeOperation='lighter';g.lineCap='round';g.lineJoin='round';g.shadowBlur=12;g.shadowColor=sk.glow;g.strokeStyle=sk.accent;g.globalAlpha=.8;g.lineWidth=1.6;
+   g.beginPath();pts.forEach((q,i)=>i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.stroke();
+   g.globalAlpha=.45;g.lineWidth=1;for(let i=3;i<pts.length-3;i+=3){let q=pts[i],p2=pts[i-1];g.beginPath();g.moveTo(p2[0],p2[1]);g.lineTo(q[0]+(q[1]%2?3:-3),q[1]);g.stroke()}
+   let hp=pts[22],pp=pts[21],ang=Math.atan2(hp[1]-pp[1],hp[0]-pp[0]);
+   g.globalAlpha=.55;g.strokeStyle=sk.accent;g.lineWidth=1.3;g.beginPath();g.moveTo(bx,by);g.quadraticCurveTo(bx-14,by-40,hp[0],hp[1]);g.stroke();
+   g.globalAlpha=1;g.shadowBlur=20;g.shadowColor=sk.glow;g.fillStyle=sk.color;g.strokeStyle='#ffffff';g.lineWidth=1.4;
+   g.beginPath();g.arc(hp[0],hp[1],26,0,TAU);g.globalAlpha=.18;g.fill();g.globalAlpha=1;
+   g.save();g.translate(hp[0],hp[1]);g.rotate(ang);g.beginPath();g.moveTo(24,0);g.lineTo(4,-4.4);g.lineTo(-12,0);g.lineTo(4,4.4);g.closePath();g.fill();g.stroke();g.beginPath();g.arc(-15,0,3.8,0,TAU);g.stroke();g.restore();
+   g.restore()}
  g.shadowBlur=24;let gr=g.createRadialGradient(bx-8,by-9,2,bx,by,32);gr.addColorStop(0,'#fff');gr.addColorStop(.25,sk.color);gr.addColorStop(1,sk.glow);g.fillStyle=gr;g.beginPath();g.arc(bx,by,30,0,6.283);g.fill();g.shadowBlur=0}
 // --- Guard (G / Shift, 0.5s) and Parry (attacks colliding)
 var guardT=0,guardCd=0,hitStop=0,pFlash=0,kbs=[],perfectWindow=0;const GUARD_TIME=.5,GUARD_CD=5,PERFECT_WINDOW=.22;
@@ -6764,6 +6934,594 @@ function drawMonoRazorsFx(){
 {const _dweR=drawWeaponEffects;drawWeaponEffects=function(){_dweR();drawMonoRazorsFx()}}
 
 
+/* ===== NEEDLE - thread-bound needle (new weapon) ===== */
+let needleFx=[],needleThrust=null,needleRapid=null,needleHoldT=0,needleRapidCd=0,needleSkill=null,needleHudSig='';
+// Hoisted vars: the damage pipeline (defined earlier in the file) reads these through needleCritOn()/needleHealBlocked().
+var needleBonusT=0,needleBonusCd=0;
+const NEEDLE_PRIMARY_CD=2,NEEDLE_THRUST_RANGE=430,NEEDLE_THRUST_DMG=20,NEEDLE_THROW_TIME=.16,NEEDLE_THRUST_TIME=.34,NEEDLE_THRUST_OVER=46,
+      NEEDLE_RAPID_PASSES=6,NEEDLE_RAPID_DMG=10,NEEDLE_RAPID_CD=10,NEEDLE_RAPID_LOCK=.16,NEEDLE_RAPID_SPD=600,NEEDLE_RAPID_MIN=.24,NEEDLE_RAPID_MAX=.4,NEEDLE_RAPID_PAUSE=.05,NEEDLE_RAPID_OVER=44,
+      NEEDLE_THREAD_TIME=10,NEEDLE_THREAD_SLOW=.7,NEEDLE_BLEED_TICKS=5,NEEDLE_BLEED_DPS=3,
+      NEEDLE_BONUS_TIME=20,NEEDLE_BONUS_CD=20,NEEDLE_BONUS_NEED=3,NEEDLE_CRIT_MUL=2.5,
+      NEEDLE_SKILL_CD=18,NEEDLE_MAX_TARGETS=3,NEEDLE_BIND_TIME=1,NEEDLE_BIND_SLOW=.2,NEEDLE_DASH_TRAVEL=.22,NEEDLE_DASH_PAUSE=.05,NEEDLE_DASH_DMG=35,
+      NEEDLE_PULL_DELAY=2,NEEDLE_PULL_TIME=.22,NEEDLE_PULL_DMG=25,NEEDLE_PULL_RADIUS=105,NEEDLE_STUN=5;
+function needleReset(){
+ needleFx.length=0;needleThrust=null;needleRapid=null;needleHoldT=0;needleRapidCd=0;needleSkill=null;needleBonusT=0;needleBonusCd=0;needleHudSig='';
+ if(typeof enemies!=='undefined'&&enemies)for(let e of enemies){if(e){e.threaded=0;e.threadedBleed=0;e.threadedBleedT=0;e._ndMul=0}}
+}
+function needlePalette(){let sk=currentSkin();return{a:sk.accent,c:sk.color,g:sk.glow}}
+function needleHealBlocked(e){return !!(e&&e.threaded>0)}
+function needleCritOn(){return needleBonusT>0&&equippedWeapon==='needle'}
+function needleMarkedCount(){let n=0;for(let e of enemies)if(e&&e.hp>0&&!e.shadowAlly&&e.threaded>0)n++;return n}
+function needleStun(e,sec){if(!e||e.hp<=0)return;e.frozen=Math.max(e.frozen||0,sec);e.stunT=Math.max(e.stunT||0,sec);e.vx=0;e.vy=0;e.attack=null;e.dashWarn=null}
+function needleLivingTargets(){return enemies.filter(e=>e&&e.hp>0&&!e.shadowAlly).sort((a,b)=>Math.hypot(a.x-blue.x,a.y-blue.y)-Math.hypot(b.x-blue.x,b.y-blue.y)).slice(0,NEEDLE_MAX_TARGETS)}
+function needleLineBlocked(x1,y1,x2,y2){let dx=x2-x1,dy=y2-y1,d=Math.hypot(dx,dy)||1,n=Math.ceil(d/16);for(let i=1;i<n;i++){let u=i/n;if(wallHit(x1+dx*u,y1+dy*u,8))return true}return false}
+function needleNearbyEnemy(){let t=null,best=NEEDLE_THRUST_RANGE;for(let e of enemies){if(!e||e.hp<=0||e.shadowAlly)continue;let d=Math.hypot(e.x-blue.x,e.y-blue.y)-e.r;if(d<=best&&!needleLineBlocked(blue.x,blue.y,e.x,e.y)){best=d;t=e}}return t}
+function needleSafeSpot(fromX,fromY,toX,toY,r){for(let s=0;s<=14;s++){let u=1-s*.07,px=fromX+(toX-fromX)*u,py=fromY+(toY-fromY)*u;if(!wallHit(px,py,r))return{x:px,y:py}}return{x:fromX,y:fromY}}
+
+/* ----- Threaded mark helpers ----- */
+// Slows reuse the engine's blossomSlow/blossomSlowMul pipeline (auto-decremented in the enemy update) and stack cleanly with
+// Binded Thread's bind slow (80%) and any other slow source: we only ever undo our own multiplier.
+function needleSlowSync(e,desired,remain){
+ if(e._ndMul&&e.blossomSlowMul===e._ndMul)e.blossomSlowMul=1;
+ if(desired<1&&remain>0){e._ndMul=desired;e.blossomSlowMul=Math.min(e.blossomSlowMul||1,desired);e.blossomSlow=Math.max(e.blossomSlow||0,remain)}
+ else e._ndMul=0;
+}
+function needleApplyThreaded(e){
+ if(!e||e.hp<=0)return;
+ let sk=needlePalette();
+ e.threaded=NEEDLE_THREAD_TIME;e.threadedBleed=NEEDLE_BLEED_TICKS;e.threadedBleedT=1;
+ texts.push({x:e.x,y:e.y-e.r-46,text:'THREADED',color:'#ffffff',life:.95});
+ ring(e.x,e.y,sk.a,78,'prism');ring(e.x,e.y,'#ffffff',44,'plain');
+ for(let i=0;i<10;i++){let a=i*TAU/10;particles.push({x:e.x+Math.cos(a)*e.r*.7,y:e.y+Math.sin(a)*e.r*.7,vx:Math.cos(a)*2.8,vy:Math.sin(a)*2.8,life:.36,max:.36,size:2.2,color:i%2?'#ffffff':sk.a,shape:'spark'})}
+}
+
+/* ----- Primary: Needle Thrust (J) - fling a string to one nearby enemy, dash through it, and mark it Threaded ----- */
+function needlePrimary(){
+ if(state!=='playing'||equippedWeapon!=='needle'||weaponCd>0||needleThrust||needleRapid)return;
+ // Hold J while at least one enemy is Threaded -> Rapid Thrusts (tap J stays Needle Thrust).
+ if(keys.j&&needleHoldT>.08&&!needleSkill&&needleRapidCd<=0){let rt=needleRapidTarget();if(rt){needleRapidStart(rt);return}}
+ let e=needleNearbyEnemy();if(!e)return;
+ let sk=needlePalette(),dx=e.x-blue.x,dy=e.y-blue.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d;
+ weaponCd=NEEDLE_PRIMARY_CD;wFire=1;wAim=Math.atan2(dy,dx);
+ kInv=Math.max(kInv,NEEDLE_THROW_TIME+NEEDLE_THRUST_TIME+.12);
+ needleThrust={phase:'throw',t:0,target:e,fromX:blue.x,fromY:blue.y,toX:blue.x,toY:blue.y,ux,uy,dist:d,hit:false};
+ sfx('shoot');ring(blue.x,blue.y,sk.g,62,skinRingStyle());burst(blue.x,blue.y,sk.a,8,4,skinShape());
+}
+function needleThrustStartDash(nt,e){
+ let sk=needlePalette(),dx=e.x-blue.x,dy=e.y-blue.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,over=e.r+blue.r+NEEDLE_THRUST_OVER;
+ let rawX=clamp(e.x+ux*over,blue.r+38,W-blue.r-38),rawY=clamp(e.y+uy*over,blue.r+38,H-blue.r-38),safe=needleSafeSpot(blue.x,blue.y,rawX,rawY,blue.r*.7);
+ nt.fromX=blue.x;nt.fromY=blue.y;nt.toX=safe.x;nt.toY=safe.y;nt.ux=ux;nt.uy=uy;nt.dist=d;nt.phase='dash';nt.t=0;nt.hit=false;
+ wAim=Math.atan2(nt.toY-nt.fromY,nt.toX-nt.fromX);
+ needleFx.push({kind:'dash',x1:nt.fromX,y1:nt.fromY,x2:nt.toX,y2:nt.toY,life:.46,max:.46,color:sk.c,accent:sk.a,glow:sk.g});
+ needleFx.push({kind:'dash',x1:nt.fromX,y1:nt.fromY,x2:nt.toX,y2:nt.toY,life:.3,max:.3,color:'#ffffff',accent:'#ffffff',glow:sk.g,thin:true});
+ ring(e.x,e.y,'#ffffff',54,'prism');
+ sfx('dash');
+}
+function needleThrustHit(nt,e){
+ let sk=needlePalette();nt.hit=true;
+ damage(e,NEEDLE_THRUST_DMG+meleeSkinBonus(),e.x,e.y,'NEEDLE THRUST',sk.a);
+ if(e.hp>0)needleApplyThreaded(e);
+ burst(e.x,e.y,sk.a,20,8,skinShape());burst(e.x,e.y,'#ffffff',10,5,'spark');
+ ring(e.x,e.y,sk.g,104,'prism');ring(e.x,e.y,'#ffffff',58,'plain');
+ needleFx.push({kind:'slash',x:e.x,y:e.y,ang:Math.atan2(nt.uy,nt.ux),life:.34,max:.34,color:sk.a,glow:sk.g});
+ shake=Math.max(shake,9);hitStop=Math.max(hitStop,.05);pFlash=Math.max(pFlash,.1);
+ sfx('sword');sfx('hit');
+}
+function needleUpdateThrust(dt){
+ let nt=needleThrust;if(!nt)return;
+ let sk=needlePalette(),e=nt.target;
+ nt.t+=dt;
+ if(nt.phase==='throw'){
+  if(!e||e.hp<=0){needleThrust=null;if(weaponCd>.5)weaponCd=.5;return}
+  if(Math.random()<dt*40){let u=Math.random(),px=blue.x+(e.x-blue.x)*u,py=blue.y+(e.y-blue.y)*u;particles.push({x:px+(Math.random()-.5)*8,y:py+(Math.random()-.5)*8,vx:(Math.random()-.5)*1.4,vy:(Math.random()-.5)*1.4,life:.26,max:.26,size:1.6+Math.random()*1.8,color:Math.random()<.5?'#ffffff':sk.a,shape:'spark'})}
+  if(nt.t>=NEEDLE_THROW_TIME)needleThrustStartDash(nt,e);
+  return;
+ }
+ // visible dash-through: eased 0.34s travel from start point to a spot past the target
+ let p=clamp(nt.t/NEEDLE_THRUST_TIME,0,1),ez=p*p*(3-2*p);
+ blue.x=nt.fromX+(nt.toX-nt.fromX)*ez;blue.y=nt.fromY+(nt.toY-nt.fromY)*ez;blue.vx=0;blue.vy=0;
+ if(blue.dashTrail.length<60)blue.dashTrail.push({x:blue.x,y:blue.y,life:.3});
+ if(Math.random()<dt*70)particles.push({x:blue.x+(Math.random()-.5)*26,y:blue.y+(Math.random()-.5)*26,vx:(Math.random()-.5)*2.4,vy:(Math.random()-.5)*2.4,life:.2+Math.random()*.2,max:.4,size:1.6+Math.random()*2.4,color:Math.random()<.5?'#ffffff':sk.a,shape:'spark'});
+ if(!nt.hit&&e&&e.hp>0){
+  let travelled=Math.hypot(blue.x-nt.fromX,blue.y-nt.fromY);
+  if(travelled>=Math.max(0,nt.dist-e.r*.5))needleThrustHit(nt,e);
+ }
+ if(p>=1){
+  needleThrust=null;blue.dashTrail.push({x:blue.x,y:blue.y,life:.34});
+  ring(blue.x,blue.y,sk.a,46,'plain');burst(blue.x,blue.y,sk.a,6,3,skinShape());
+ }
+}
+
+/* ----- Rapid Thrusts (hold J while any enemy is Threaded): lock the nearest Threaded enemy, then dash through it 6 times, slow and steady ----- */
+function needleRapidTarget(){
+ let best=null,bd=Infinity;
+ for(let e of enemies){
+  if(!e||e.hp<=0||e.shadowAlly||!(e.threaded>0))continue;
+  let d=Math.hypot(e.x-blue.x,e.y-blue.y);
+  if(d<bd&&!needleLineBlocked(blue.x,blue.y,e.x,e.y)){bd=d;best=e}
+ }
+ return best;
+}
+function needleRapidStart(e){
+ let sk=needlePalette();
+ weaponCd=NEEDLE_PRIMARY_CD;needleRapidCd=NEEDLE_RAPID_CD;wFire=1;wAim=Math.atan2(e.y-blue.y,e.x-blue.x);
+ needleRapid={target:e,phase:'lock',t:0,done:0,lockX:blue.x,lockY:blue.y,fromX:blue.x,fromY:blue.y,toX:blue.x,toY:blue.y,px:blue.x,py:blue.y,tx:e.x,ty:e.y,ux:1,uy:0,dist:0,dur:0,hit:false};
+ kInv=Math.max(kInv,NEEDLE_RAPID_LOCK+NEEDLE_RAPID_PASSES*(NEEDLE_RAPID_MAX+NEEDLE_RAPID_PAUSE)+.25);
+ blue.vx=0;blue.vy=0;
+ texts.push({x:blue.x,y:blue.y-blue.r-48,text:'RAPID THRUSTS',color:'#fff3c4',life:1.05});
+ ring(blue.x,blue.y,sk.a,74,'prism');ring(e.x,e.y,'#ffd36e',e.r+34,'prism');
+ burst(blue.x,blue.y,sk.a,10,5,skinShape());burst(e.x,e.y,'#ffd36e',8,4,'spark');
+ sfx('shoot');sfx('dash');
+}
+function needleRapidBeginPass(nr){
+ let sk=needlePalette(),e=nr.target,fromX=blue.x,fromY=blue.y,dx=e.x-fromX,dy=e.y-fromY,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,over=e.r+blue.r+NEEDLE_RAPID_OVER;
+ let rawX=clamp(e.x+ux*over,blue.r+38,W-blue.r-38),rawY=clamp(e.y+uy*over,blue.r+38,H-blue.r-38),safe=needleSafeSpot(fromX,fromY,rawX,rawY,blue.r*.7);
+ let total=Math.max(1,Math.hypot(safe.x-fromX,safe.y-fromY));
+ nr.phase='dash';nr.t=0;nr.fromX=fromX;nr.fromY=fromY;nr.toX=safe.x;nr.toY=safe.y;nr.ux=ux;nr.uy=uy;nr.dist=d;nr.tx=e.x;nr.ty=e.y;nr.dur=clamp(total/NEEDLE_RAPID_SPD,NEEDLE_RAPID_MIN,NEEDLE_RAPID_MAX);nr.hit=false;
+ wAim=Math.atan2(nr.toY-fromY,nr.toX-fromX);wFire=1;
+ needleFx.push({kind:'dash',x1:fromX,y1:fromY,x2:safe.x,y2:safe.y,life:.34,max:.34,color:sk.a,accent:sk.a,glow:sk.g,thin:true});
+ ring(fromX,fromY,sk.g,40,skinRingStyle());burst(fromX,fromY,sk.a,5,3,skinShape());
+}
+function needleRapidHit(nr,e){
+ let sk=needlePalette();nr.hit=true;nr.done++;
+ damage(e,NEEDLE_RAPID_DMG+meleeSkinBonus(),e.x,e.y,'RAPID THRUST',sk.a);
+ if(e.hp>0)e.threaded=Math.max(e.threaded||0,NEEDLE_THREAD_TIME); // keep the lock mark alive; bleed stacks are not extended
+ burst(e.x,e.y,sk.a,12,6,skinShape());burst(e.x,e.y,'#ffffff',6,4,'spark');
+ ring(e.x,e.y,sk.g,72,'prism');ring(e.x,e.y,'#ffffff',40,'plain');
+ needleFx.push({kind:'slash',x:e.x,y:e.y,ang:Math.atan2(nr.uy,nr.ux),life:.26,max:.26,color:sk.a,glow:sk.g});
+ shake=Math.max(shake,4);hitStop=Math.max(hitStop,.018);pFlash=Math.max(pFlash,.05);
+ sfx('sword');sfx('hit');
+}
+function needleRapidEnd(nr){
+ let sk=needlePalette(),e=nr.target,safe=needleSafeSpot(nr.fromX,nr.fromY,blue.x,blue.y,blue.r*.7);
+ blue.x=safe.x;blue.y=safe.y;blue.vx=0;blue.vy=0;
+ ring(blue.x,blue.y,sk.a,52,'plain');burst(blue.x,blue.y,sk.a,8,4,skinShape());
+ if(e&&e.hp>0)needleFx.push({kind:'slash',x:e.x,y:e.y,ang:Math.atan2(nr.uy,nr.ux),life:.3,max:.3,color:'#ffd36e',glow:'#ffb347'});
+ needleRapid=null;
+}
+function needleUpdateRapid(dt){
+ let nr=needleRapid;if(!nr)return;
+ let e=nr.target;
+ if(!e||e.hp<=0||e.shadowAlly){needleRapidEnd(nr);return}
+ nr.t+=dt;
+ if(nr.phase==='lock'){
+  blue.x=nr.lockX;blue.y=nr.lockY;blue.vx=0;blue.vy=0;
+  if(nr.t>=NEEDLE_RAPID_LOCK)needleRapidBeginPass(nr);
+  return;
+ }
+ if(nr.phase==='pause'){
+  blue.x=nr.px;blue.y=nr.py;blue.vx=0;blue.vy=0;
+  if(nr.t>=NEEDLE_RAPID_PAUSE){if(nr.done>=NEEDLE_RAPID_PASSES)needleRapidEnd(nr);else needleRapidBeginPass(nr)}
+  return;
+ }
+ // dash pass: eased, steady travel through the locked target (tracks its movement so the pass stays centered on it)
+ let mx=e.x-nr.tx,my=e.y-nr.ty;
+ if(mx||my){nr.tx=e.x;nr.ty=e.y;nr.fromX+=mx;nr.fromY+=my;nr.toX+=mx;nr.toY+=my;nr.dist=Math.hypot(e.x-nr.fromX,e.y-nr.fromY);}
+ let p=clamp(nr.t/nr.dur,0,1),ez=p*p*(3-2*p);
+ blue.x=nr.fromX+(nr.toX-nr.fromX)*ez;blue.y=nr.fromY+(nr.toY-nr.fromY)*ez;blue.vx=0;blue.vy=0;
+ if(blue.dashTrail.length<60)blue.dashTrail.push({x:blue.x,y:blue.y,life:.28});
+ if(Math.random()<dt*60){let sk=needlePalette();particles.push({x:blue.x+(Math.random()-.5)*22,y:blue.y+(Math.random()-.5)*22,vx:(Math.random()-.5)*2,vy:(Math.random()-.5)*2,life:.18+Math.random()*.18,max:.36,size:1.4+Math.random()*2,color:Math.random()<.5?'#ffffff':sk.a,shape:'spark'})}
+ if(!nr.hit){
+  let travelled=Math.hypot(blue.x-nr.fromX,blue.y-nr.fromY);
+  if(travelled>=Math.max(0,nr.dist-e.r*.5))needleRapidHit(nr,e);
+ }
+ if(p>=1){
+  blue.dashTrail.push({x:blue.x,y:blue.y,life:.3});
+  nr.px=blue.x;nr.py=blue.y;nr.t=0;
+  if(nr.done>=NEEDLE_RAPID_PASSES)needleRapidEnd(nr);else nr.phase='pause';
+ }
+}
+
+/* ----- Skill: Binded Thread (K) - bind up to 3 enemies, dash through each one with a string, then pull them into a knot ----- */
+function needleSkillCast(){
+ if(state!=='playing'||equippedWeapon!=='needle'||skillCd>0||needleSkill||needleRapid)return;
+ let targets=needleLivingTargets();if(!targets.length)return;
+ let sk=needlePalette();
+ skillCd=NEEDLE_SKILL_CD;wSkill=1;wFire=1;
+ wAim=Math.atan2(targets[0].y-blue.y,targets[0].x-blue.x);
+ needleSkill={phase:'bind',t:0,order:targets.slice(),idx:0,hop:null,pauseT:0,binds:null};
+ kInv=Math.max(kInv,NEEDLE_BIND_TIME+(NEEDLE_DASH_TRAVEL+NEEDLE_DASH_PAUSE)*NEEDLE_MAX_TARGETS+.6);
+ for(let e of targets){
+  texts.push({x:e.x,y:e.y-e.r-36,text:'BOUND',color:'#ffffff',life:.95});
+  ring(e.x,e.y,sk.a,66,'prism');burst(e.x,e.y,sk.a,8,3,'spark');
+ }
+ ring(blue.x,blue.y,sk.g,112,skinRingStyle());ring(blue.x,blue.y,sk.a,62,'prism');burst(blue.x,blue.y,sk.a,14,5,skinShape());
+ sfx('skill');toast('BINDED THREAD \u00b7 KNOT THEM');
+}
+function needleDashStart(ns){
+ let e=null;while(ns.idx<ns.order.length){let c=ns.order[ns.idx++];if(c&&c.hp>0){e=c;break}}
+ if(!e){
+  if(!ns.order.some(x=>x&&x.hp>0)){needleSkill=null;return false}
+  ns.phase='pull';ns.t=0;return false;
+ }
+ let sk=needlePalette(),fromX=blue.x,fromY=blue.y,dx=e.x-fromX,dy=e.y-fromY,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,over=e.r+blue.r+26;
+ let rawX=clamp(e.x+ux*over,blue.r+38,W-blue.r-38),rawY=clamp(e.y+uy*over,blue.r+38,H-blue.r-38),safe=needleSafeSpot(fromX,fromY,rawX,rawY,blue.r*.7);
+ ns.hop={target:e,fromX,fromY,toX:safe.x,toY:safe.y,dist:d,ux,uy,t:0,hit:false};
+ wAim=Math.atan2(uy,ux);wFire=1;
+ needleFx.push({kind:'dash',x1:fromX,y1:fromY,x2:safe.x,y2:safe.y,life:.56,max:.56,color:sk.c,accent:sk.a,glow:sk.g});
+ needleFx.push({kind:'dash',x1:fromX,y1:fromY,x2:safe.x,y2:safe.y,life:.36,max:.36,color:'#ffffff',accent:'#ffffff',glow:sk.g,thin:true});
+ for(let i=0;i<10;i++){let u=Math.random(),px=fromX+(safe.x-fromX)*u,py=fromY+(safe.y-fromY)*u;particles.push({x:px+(Math.random()-.5)*12,y:py+(Math.random()-.5)*12,vx:(Math.random()-.5)*3,vy:(Math.random()-.5)*3,life:.26+Math.random()*.22,max:.48,size:1.6+Math.random()*2.6,color:Math.random()<.5?sk.a:'#ffffff',shape:'spark'})}
+ sfx('dash');
+ return true;
+}
+function needleDashHit(h,e){
+ let sk=needlePalette();
+ damage(e,NEEDLE_DASH_DMG+meleeSkinBonus(),e.x,e.y,'BINDED THREAD',sk.a);
+ if(e.hp>0){
+  needleStun(e,NEEDLE_STUN);
+  texts.push({x:e.x,y:e.y-e.r-56,text:'STUNNED '+NEEDLE_STUN+'s',color:'#fff5a0',life:1.05});
+ }
+ burst(e.x,e.y,sk.a,20,8,skinShape());burst(e.x,e.y,'#ffffff',10,5,'spark');ring(e.x,e.y,sk.g,112,'prism');ring(e.x,e.y,sk.a,72,'plain');
+ needleFx.push({kind:'slash',x:e.x,y:e.y,ang:Math.atan2(h.uy,h.ux),life:.36,max:.36,color:sk.a,glow:sk.g});
+ shake=Math.max(shake,9);hitStop=Math.max(hitStop,.045);pFlash=Math.max(pFlash,.12);
+ sfx('razordash');sfx('sword');
+}
+function needlePullStart(ns){
+ let live=ns.order.filter(e=>e&&e.hp>0);
+ if(!live.length){needleSkill=null;return}
+ let cx=0,cy=0;for(let e of live){cx+=e.x;cy+=e.y}cx/=live.length;cy/=live.length;
+ cx=clamp(cx,blue.r+56,W-blue.r-56);cy=clamp(cy,blue.r+56,H-blue.r-56);
+ let binds=live.map((e,i)=>{let a=-Math.PI/2+i*TAU/live.length,rr=live.length>1?20+e.r*.12:0;return{e,fromX:e.x,fromY:e.y,toX:clamp(cx+Math.cos(a)*rr,34,W-34),toY:clamp(cy+Math.sin(a)*rr,34,H-34)}});
+ ns.phase='tug';ns.t=0;ns.cx=cx;ns.cy=cy;ns.binds=binds;
+ sfx('pull');
+ ring(cx,cy,'#ffffff',70,'plain');
+ texts.push({x:cx,y:cy-46,text:'KNOT TIGHTENS',color:'#ffffff',life:.9});
+}
+function needlePullDetonate(ns){
+ let sk=needlePalette(),cx=ns.cx,cy=ns.cy,dmg=NEEDLE_PULL_DMG+meleeSkinBonus(),hit=[];
+ for(let b of ns.binds){
+  let e=b.e;if(!e||e.hp<=0)continue;hit.push(e);
+  damage(e,dmg,e.x,e.y,'BINDED KNOT',sk.a);
+ }
+ for(let e of enemies){
+  if(e.hp<=0||e.shadowAlly||hit.includes(e))continue;
+  if(Math.hypot(e.x-cx,e.y-cy)<=NEEDLE_PULL_RADIUS+e.r)damage(e,dmg,e.x,e.y,'BINDED KNOT',sk.a);
+ }
+ ring(cx,cy,'#ffffff',NEEDLE_PULL_RADIUS+52,'prism');ring(cx,cy,sk.g,NEEDLE_PULL_RADIUS+18,'prism');ring(cx,cy,sk.a,NEEDLE_PULL_RADIUS-14,'plain');
+ burst(cx,cy,sk.a,34,10,skinShape());burst(cx,cy,'#ffffff',20,7,'spark');burst(cx,cy,sk.c,24,9,skinShape());
+ for(let i=0;i<10;i++){let a=i*TAU/10+Math.random()*.3,dd=NEEDLE_PULL_RADIUS*.9;particles.push({x:cx+Math.cos(a)*dd*.4,y:cy+Math.sin(a)*dd*.4,vx:Math.cos(a)*7,vy:Math.sin(a)*7,life:.42,max:.42,size:2.6,color:i%2?'#ffffff':sk.a,shape:'spark'})}
+ shake=Math.max(shake,16);hitStop=Math.max(hitStop,.06);pFlash=Math.max(pFlash,.2);
+ sfx('pull');sfx('sunSlam');
+ toast('BINDED KNOT \u00b7 PULLED');
+ needleSkill=null;
+}
+function needleUpdateSkill(dt){
+ let ns=needleSkill;if(!ns)return;
+ if(ns.phase==='bind'){
+  ns.t+=dt;
+  if(Math.random()<dt*34&&ns.order.length){let e=ns.order[Math.floor(Math.random()*ns.order.length)];if(e&&e.hp>0){let u=Math.random(),px=blue.x+(e.x-blue.x)*u,py=blue.y+(e.y-blue.y)*u,sk=needlePalette();particles.push({x:px+(Math.random()-.5)*8,y:py+(Math.random()-.5)*8,vx:(Math.random()-.5)*1.2,vy:(Math.random()-.5)*1.2-.3,life:.35,max:.35,size:1.4+Math.random()*1.8,color:Math.random()<.5?'#ffffff':sk.a,shape:'spark'})}}
+  if(ns.t>=NEEDLE_BIND_TIME){ns.phase='dash';ns.t=0;ns.idx=0;ns.hop=null;ns.pauseT=0;sfx('dash')}
+ }else if(ns.phase==='dash'){
+  ns.t+=dt;
+  if(ns.pauseT>0){ns.pauseT-=dt;return}
+  if(!ns.hop){if(!needleDashStart(ns))return}
+  let h=ns.hop,sk=needlePalette(),e=h.target;
+  h.t+=dt;
+  // visible dash hop: blue travels between targets instead of teleporting
+  let p=clamp(h.t/NEEDLE_DASH_TRAVEL,0,1),ez=p*p*(3-2*p);
+  blue.x=h.fromX+(h.toX-h.fromX)*ez;blue.y=h.fromY+(h.toY-h.fromY)*ez;blue.vx=0;blue.vy=0;
+  if(blue.dashTrail.length<60)blue.dashTrail.push({x:blue.x,y:blue.y,life:.32});
+  if(Math.random()<dt*50)particles.push({x:blue.x+(Math.random()-.5)*24,y:blue.y+(Math.random()-.5)*24,vx:(Math.random()-.5)*2.2,vy:(Math.random()-.5)*2.2,life:.2+Math.random()*.2,max:.4,size:1.5+Math.random()*2.2,color:Math.random()<.5?'#ffffff':sk.a,shape:'spark'});
+  let travelled=Math.hypot(blue.x-h.fromX,blue.y-h.fromY);
+  if(!h.hit&&e&&e.hp>0&&travelled>=Math.max(0,h.dist-e.r*.5)){h.hit=true;needleDashHit(h,e)}
+  if(p>=1){
+   if(!h.hit&&e&&e.hp>0)needleDashHit(h,e);
+   ns.hop=null;ns.pauseT=NEEDLE_DASH_PAUSE;
+  }
+ }else if(ns.phase==='pull'){
+  ns.t+=dt;
+  if(Math.random()<dt*30){let live=ns.order.filter(e=>e&&e.hp>0);if(live.length){let e=live[Math.floor(Math.random()*live.length)],u=Math.random(),sk=needlePalette();particles.push({x:blue.x+(e.x-blue.x)*u+(Math.random()-.5)*6,y:blue.y+(e.y-blue.y)*u+(Math.random()-.5)*6,vx:(Math.random()-.5)*1.6,vy:(Math.random()-.5)*1.6,life:.3,max:.3,size:1.4+Math.random()*1.8,color:Math.random()<.5?'#ffffff':sk.a,shape:'spark'})}}
+  if(ns.t>=NEEDLE_PULL_DELAY)needlePullStart(ns);
+ }else if(ns.phase==='tug'){
+  ns.t+=dt;
+  let p=clamp(ns.t/NEEDLE_PULL_TIME,0,1),ease=p*p*(3-2*p);
+  if(ns.binds)for(let b of ns.binds){let e=b.e;if(!e||e.hp<=0)continue;e.x=b.fromX+(b.toX-b.fromX)*ease;e.y=b.fromY+(b.toY-b.fromY)*ease;e.vx=0;e.vy=0;if(Math.random()<.8)particles.push({x:e.x+(Math.random()-.5)*e.r,y:e.y+(Math.random()-.5)*e.r,vx:0,vy:0,life:.22,max:.22,size:2+Math.random()*2,color:'#ffffff',shape:'spark'})}
+  if(ns.t>=NEEDLE_PULL_TIME)needlePullDetonate(ns);
+ }
+}
+
+/* ----- Threaded Surge: 3+ Threaded enemies grant 100% crit rate / +150% crit dmg / 50% DR for 20s, then a 20s cooldown ----- */
+function needleUpdateBonus(dt){
+ if(needleBonusT>0){
+  needleBonusT=Math.max(0,needleBonusT-dt);
+  if(needleBonusT<=0){
+   needleBonusCd=NEEDLE_BONUS_CD;
+   texts.push({x:blue.x,y:blue.y-blue.r-48,text:'THREADED SURGE ENDED',color:'#ffb347',life:1.1});
+   ring(blue.x,blue.y,'#ffd36e',90,'plain');
+  }
+ }else if(needleBonusCd>0){
+  needleBonusCd=Math.max(0,needleBonusCd-dt);
+ }else if(needleMarkedCount()>=NEEDLE_BONUS_NEED){
+  needleBonusT=NEEDLE_BONUS_TIME;
+  texts.push({x:blue.x,y:blue.y-blue.r-68,text:'THREADED SURGE!',color:'#ffd36e',life:1.5});
+  texts.push({x:blue.x,y:blue.y-blue.r-46,text:'100% CRIT \u00b7 +150% CRIT DMG \u00b7 50% DR',color:'#ffe9a8',life:1.5});
+  ring(blue.x,blue.y,'#ffd36e',150,'prism');ring(blue.x,blue.y,'#ffffff',96,'prism');ring(blue.x,blue.y,needlePalette().a,60,'plain');
+  burst(blue.x,blue.y,'#ffd36e',26,8,'spark');burst(blue.x,blue.y,'#ffffff',14,6,'spark');
+  shake=Math.max(shake,8);pFlash=Math.max(pFlash,.14);
+  sfx('sunReady');toast('THREADED SURGE \u00b7 3+ THREADED');
+ }
+}
+
+function needleUpdate(dt){
+ for(let f of needleFx)f.life-=dt;needleFx=needleFx.filter(f=>f.life>0);
+ // Hold J: once J has been held (not just tapped), the primary chains into Rapid Thrusts whenever a Threaded enemy exists.
+ if(keys.j){needleHoldT+=dt}else needleHoldT=0;
+ if(needleRapidCd>0)needleRapidCd=Math.max(0,needleRapidCd-dt*cdMul());
+ if(keys.j&&needleHoldT>.08&&state==='playing'&&equippedWeapon==='needle'&&weaponCd<=0&&!needleThrust&&!needleRapid&&!needleSkill)needlePrimary();
+ needleUpdateThrust(dt);
+ needleUpdateRapid(dt);
+ let ns=needleSkill;
+ // Threaded marks: mark timer, bleed ticks (3 dmg/s for 5s), 30% slow + heal block while marked
+ for(let e of enemies){
+  if(!e||e.shadowAlly)continue;
+  let alive=e.hp>0;
+  if(e.threaded>0){
+   e.threaded=Math.max(0,e.threaded-dt);
+   if(e.threaded<=0){e.threaded=0;e.threadedBleed=0}
+   else if(alive&&e.threadedBleed>0){
+    e.threadedBleedT=(e.threadedBleedT||0)-dt;
+    if(e.threadedBleedT<=0){
+     e.threadedBleedT+=1;e.threadedBleed--;
+     damage(e,NEEDLE_BLEED_DPS,e.x,e.y,'BLEED','#ff4d6d');
+     if(e.hp>0)for(let i=0;i<4;i++)particles.push({x:e.x+(Math.random()-.5)*e.r*1.5,y:e.y+(Math.random()-.5)*e.r*1.2,vx:(Math.random()-.5)*1.2,vy:1.2+Math.random()*1.8,life:.38+Math.random()*.24,max:.62,size:2+Math.random()*2,color:Math.random()<.5?'#ff4d6d':'#9c1b2e',shape:'spark'});
+    }
+   }
+  }
+  if(!alive)continue;
+  let bindRem=(ns&&ns.phase==='bind'&&ns.order.includes(e))?Math.max(0,NEEDLE_BIND_TIME-ns.t):0;
+  let thrRem=e.threaded>0?e.threaded:0;
+  needleSlowSync(e,bindRem>0?NEEDLE_BIND_SLOW:(thrRem>0?NEEDLE_THREAD_SLOW:1),Math.max(bindRem,thrRem));
+ }
+ needleUpdateSkill(dt);
+ needleUpdateBonus(dt);
+ // refresh HUD only when the displayed surge/mark state actually changes
+ let sig=(needleBonusT>0?'S'+Math.ceil(needleBonusT):needleBonusCd>0?'C'+Math.ceil(needleBonusCd):'M'+needleMarkedCount())+'|R'+Math.ceil(needleRapidCd);
+ if(sig!==needleHudSig){needleHudSig=sig;if(typeof updateHud==='function')updateHud()}
+}
+
+/* ----- Needle FX drawing (in-world): Threaded marks, surge aura, thrust string, dash streaks, slash bursts, bind coils, tightening knot ----- */
+function needleStrokeThread(x1,y1,x2,y2,color,glow,width,wave,phase,alpha){
+ let dx=x2-x1,dy=y2-y1,d=Math.hypot(dx,dy)||1,nx=-dy/d,ny=dx/d,N=16,pts=[];
+ for(let i=0;i<=N;i++){let u=i/N,off=Math.sin(u*Math.PI)*Math.sin(phase-u*7)*wave;pts.push([x1+dx*u+nx*off,y1+dy*u+ny*off])}
+ ctx.save();ctx.globalCompositeOperation='lighter';ctx.lineCap='round';ctx.lineJoin='round';
+ ctx.shadowBlur=12;ctx.shadowColor=glow;ctx.strokeStyle=color;ctx.lineWidth=width;ctx.globalAlpha=alpha;ctx.beginPath();pts.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.stroke();
+ ctx.shadowBlur=0;ctx.strokeStyle='#ffffff';ctx.lineWidth=Math.max(.8,width*.42);ctx.globalAlpha=alpha*.7;ctx.beginPath();pts.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.stroke();
+ ctx.restore();
+}
+function drawNeedleFx(){
+ if(state!=='playing')return;
+ let sk=needlePalette(),t=elapsed;
+ // --- Threaded marks on enemies: stitched thread ring, remaining-time arc, bleeding drips ---
+ for(let e of enemies){
+  if(!e||e.hp<=0||e.shadowAlly||!(e.threaded>0))continue;
+  let k=clamp(e.threaded/NEEDLE_THREAD_TIME,0,1),R=e.r+10;
+  ctx.save();ctx.translate(e.x,e.y);ctx.lineCap='round';
+  ctx.save();ctx.rotate(t*1.4);ctx.globalCompositeOperation='lighter';
+  ctx.strokeStyle=sk.a;ctx.globalAlpha=.6;ctx.lineWidth=2.4;ctx.shadowBlur=12;ctx.shadowColor=sk.g;
+  ctx.beginPath();ctx.arc(0,0,R,0,TAU);ctx.stroke();
+  ctx.globalAlpha=.9;ctx.strokeStyle='#ffffff';ctx.lineWidth=1.7;
+  for(let i=0;i<8;i++){let a=i*TAU/8;ctx.beginPath();ctx.moveTo(Math.cos(a)*(R-5),Math.sin(a)*(R-5));ctx.lineTo(Math.cos(a)*(R+5),Math.sin(a)*(R+5));ctx.stroke()}
+  ctx.restore();
+  ctx.save();ctx.globalCompositeOperation='lighter';ctx.strokeStyle='#ffffff';ctx.lineWidth=3;ctx.shadowBlur=10;ctx.shadowColor=sk.g;ctx.globalAlpha=.95;
+  ctx.beginPath();ctx.arc(0,0,R+7,-Math.PI/2,-Math.PI/2+TAU*k);ctx.stroke();ctx.restore();
+  if(e.threadedBleed>0){ctx.fillStyle='#ff4d6d';ctx.shadowBlur=8;ctx.shadowColor='#ff4d6d';for(let i=0;i<3;i++){let ph=(t*1.3+i*.33)%1,xx=Math.cos(i*2.1+1)*e.r*.65,yy=e.r*.4+ph*e.r*1.15;ctx.globalAlpha=(1-ph)*.85;ctx.beginPath();ctx.ellipse(xx,yy,2.2,3.2+ph*2.2,0,0,TAU);ctx.fill()}}
+  ctx.restore();
+ }
+ // --- Threaded Surge aura around the player ---
+ if(needleBonusT>0){
+  let pulse=.5+.5*Math.sin(t*8),frac=clamp(needleBonusT/NEEDLE_BONUS_TIME,0,1);
+  ctx.save();ctx.translate(blue.x,blue.y);ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
+  ctx.strokeStyle='#ffd36e';ctx.shadowBlur=18;ctx.shadowColor='#ffb347';ctx.lineWidth=3.6;ctx.globalAlpha=.6+.25*pulse;
+  ctx.beginPath();ctx.arc(0,0,blue.r+31,-Math.PI/2,-Math.PI/2+TAU*frac);ctx.stroke();
+  ctx.save();ctx.rotate(t*2.6);ctx.globalAlpha=.8;ctx.strokeStyle='#fff3c4';ctx.lineWidth=1.8;ctx.setLineDash([8,10]);
+  ctx.beginPath();ctx.arc(0,0,blue.r+40,0,TAU);ctx.stroke();ctx.setLineDash([]);
+  for(let i=0;i<3;i++){let a=i*TAU/3,rr=blue.r+40;ctx.beginPath();ctx.moveTo(Math.cos(a)*rr,Math.sin(a)*rr);ctx.lineTo(Math.cos(a)*(rr+9),Math.sin(a)*(rr+9));ctx.stroke()}
+  ctx.restore();
+  for(let i=0;i<5;i++){let an=t*3+i*TAU/5,rr=blue.r+24+Math.sin(t*7+i)*9;ctx.globalAlpha=.5+.5*Math.sin(t*9+i*2);ctx.fillStyle='#fff3c4';ctx.beginPath();ctx.arc(Math.cos(an)*rr,Math.sin(an)*rr*.55,2+1.4*pulse,0,TAU);ctx.fill()}
+  ctx.restore();
+ }
+ // --- Rapid Thrusts (hold J): lock-on reticle, taut thread and 6 pass pips around the locked target ---
+ let nr=needleRapid;
+ if(nr&&nr.target&&nr.target.hp>0){
+  let e=nr.target,R=e.r;
+  if(nr.phase==='lock'){
+   let p=clamp(nr.t/NEEDLE_RAPID_LOCK,0,1),rr=R+46-22*p;
+   needleStrokeThread(blue.x,blue.y,e.x,e.y,'#ffd36e','#ffb347',2.2,3+3*(1-p),t*34,.85);
+   ctx.save();ctx.translate(e.x,e.y);ctx.globalCompositeOperation='lighter';ctx.strokeStyle='#ffd36e';ctx.shadowBlur=14;ctx.shadowColor='#ffb347';ctx.lineWidth=2.6;ctx.globalAlpha=.95;
+   ctx.rotate(t*5);
+   for(let i=0;i<4;i++){let a=i*Math.PI/2;ctx.beginPath();ctx.moveTo(Math.cos(a)*rr,Math.sin(a)*rr);ctx.lineTo(Math.cos(a)*(rr+11),Math.sin(a)*(rr+11));ctx.stroke()}
+   ctx.rotate(-t*5);ctx.globalAlpha=.6;ctx.lineWidth=1.6;ctx.setLineDash([7,8]);ctx.beginPath();ctx.arc(0,0,rr,0,TAU);ctx.stroke();ctx.setLineDash([]);
+   ctx.restore();
+  }else needleStrokeThread(blue.x,blue.y,e.x,e.y,sk.a,sk.g,1.7,3.5,t*30,.5);
+  ctx.save();ctx.translate(e.x,e.y);ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
+  for(let i=0;i<NEEDLE_RAPID_PASSES;i++){
+   let a=-Math.PI/2+(i-(NEEDLE_RAPID_PASSES-1)/2)*.3,done=i<nr.done;
+   ctx.globalAlpha=done?.95:(.3+.15*Math.sin(t*10+i));
+   ctx.fillStyle=done?'#ffffff':'#ffd36e';ctx.shadowBlur=done?12:0;ctx.shadowColor=sk.g;
+   ctx.beginPath();ctx.arc(Math.cos(a)*(R+26),Math.sin(a)*(R+26),done?3.2:2.3,0,TAU);ctx.fill();
+  }
+  ctx.restore();
+ }
+ // --- Needle Thrust (primary): string + needle flying to the target during the throw ---
+ let nt=needleThrust;
+ if(nt&&nt.phase==='throw'&&nt.target&&nt.target.hp>0){
+  let e=nt.target,p=clamp(nt.t/NEEDLE_THROW_TIME,0,1),grow=1-Math.pow(1-p,2);
+  let ex=blue.x+(e.x-blue.x)*grow,ey=blue.y+(e.y-blue.y)*grow;
+  needleStrokeThread(blue.x,blue.y,ex,ey,sk.a,sk.g,2.6,5+4*Math.sin(p*Math.PI),t*32,.95);
+  let ang=Math.atan2(ey-blue.y,ex-blue.x);
+  ctx.save();ctx.translate(ex,ey);ctx.rotate(ang);ctx.globalCompositeOperation='lighter';ctx.shadowBlur=16;ctx.shadowColor=sk.g;
+  ctx.fillStyle='#ffffff';ctx.beginPath();ctx.moveTo(16,0);ctx.lineTo(2,-3.4);ctx.lineTo(-9,0);ctx.lineTo(2,3.4);ctx.closePath();ctx.fill();
+  ctx.fillStyle=sk.a;ctx.globalAlpha=.85;ctx.beginPath();ctx.moveTo(12,0);ctx.lineTo(2,-2);ctx.lineTo(-6,0);ctx.lineTo(2,2);ctx.closePath();ctx.fill();
+  ctx.restore();
+ }
+ // --- dash streaks + slash bursts ---
+ for(let f of needleFx){
+  let al=clamp(f.life/f.max,0,1),k=1-al;
+  if(f.kind==='dash'){
+   let dx=f.x2-f.x1,dy=f.y2-f.y1,d=Math.hypot(dx,dy)||1,nx=-dy/d,ny=dx/d;
+   ctx.save();ctx.globalCompositeOperation='lighter';ctx.lineCap='round';ctx.lineJoin='round';
+   ctx.shadowBlur=18;ctx.shadowColor=f.glow;ctx.strokeStyle=f.color;ctx.globalAlpha=al*(f.thin?.95:.85);ctx.lineWidth=(f.thin?2.2:5.5)*(.45+al*.75);
+   ctx.beginPath();ctx.moveTo(f.x1,f.y1);ctx.lineTo(f.x2,f.y2);ctx.stroke();
+   ctx.shadowBlur=0;ctx.strokeStyle='#ffffff';ctx.globalAlpha=al*.9;ctx.lineWidth=f.thin?1:1.8;ctx.beginPath();ctx.moveTo(f.x1,f.y1);ctx.lineTo(f.x2,f.y2);ctx.stroke();
+   if(!f.thin){
+    for(let sd=-1;sd<=1;sd+=2){ctx.strokeStyle=f.accent;ctx.globalAlpha=al*.42;ctx.lineWidth=1.3;ctx.beginPath();for(let i=0;i<=16;i++){let u=i/16,off=sd*(3+Math.sin(u*9+t*24+sd)*3)*al,x=f.x1+dx*u+nx*off,y=f.y1+dy*u+ny*off;i?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.stroke()}
+    let u=clamp(k,0,1),gx=f.x1+dx*u,gy=f.y1+dy*u,rr=6+10*(1-k);
+    ctx.globalAlpha=al;ctx.fillStyle='#ffffff';ctx.shadowBlur=16;ctx.shadowColor=f.glow;
+    for(let i=0;i<4;i++){let a=i*Math.PI/2+t*6,ux=Math.cos(a)*rr,uy=Math.sin(a)*rr;ctx.beginPath();ctx.moveTo(gx+ux*.28,gy+uy*.28);ctx.lineTo(gx-uy*.32,gy+ux*.32);ctx.lineTo(gx-ux*.28,gy-uy*.28);ctx.lineTo(gx+uy*.32,gy-ux*.32);ctx.closePath();ctx.fill()}
+   }
+   ctx.restore();
+  }else if(f.kind==='slash'){
+   let cz=clamp(k*1.3,0,1);
+   ctx.save();ctx.translate(f.x,f.y);ctx.rotate(f.ang);ctx.globalCompositeOperation='lighter';ctx.lineCap='round';ctx.shadowBlur=16;ctx.shadowColor=f.glow;
+   for(let sd=-1;sd<=1;sd+=2){
+    ctx.save();ctx.rotate(sd*.62);ctx.globalAlpha=al;ctx.strokeStyle=sd>0?'#ffffff':f.color;ctx.lineWidth=7*al+1.5;
+    let len=30+70*cz;ctx.beginPath();ctx.moveTo(-len,0);ctx.lineTo(len,0);ctx.stroke();
+    ctx.globalAlpha=al*.8;ctx.strokeStyle='#ffffff';ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(-len*.8,0);ctx.lineTo(len*.8,0);ctx.stroke();
+    ctx.restore();
+   }
+   ctx.globalAlpha=al;ctx.fillStyle='#ffffff';let rr=12+26*(1-al);
+   ctx.beginPath();ctx.moveTo(rr,0);ctx.lineTo(0,rr*.5);ctx.lineTo(-rr,0);ctx.lineTo(0,-rr*.5);ctx.closePath();ctx.fill();
+   ctx.restore();
+  }
+ }
+ // --- Binded Thread threads / coils / knot telegraph ---
+ let ns=needleSkill;if(!ns)return;
+ if(ns.phase==='bind'){
+  let p=clamp(ns.t/NEEDLE_BIND_TIME,0,1),grow=1-Math.pow(1-p,3);
+  for(let i=0;i<ns.order.length;i++){
+   let e=ns.order[i];if(!e||e.hp<=0)continue;
+   let ex=blue.x+(e.x-blue.x)*grow,ey=blue.y+(e.y-blue.y)*grow;
+   needleStrokeThread(blue.x,blue.y,ex,ey,sk.a,sk.g,2.8,4+6*Math.sin(t*20+i),t*30+i*2,.9);
+   if(grow>.985){
+    let k=clamp((p-.25)/.75,0,1);
+    ctx.save();ctx.translate(e.x,e.y);ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
+    for(let c=0;c<3;c++){
+     let ang=t*(4+c*1.3)+c*TAU/3+i,rx=e.r+11+c*4,ry=e.r*.42+c*2;
+     ctx.save();ctx.rotate(ang);ctx.globalAlpha=.8*k;ctx.strokeStyle=c===0?'#ffffff':sk.a;ctx.lineWidth=2.6-c*.4;ctx.shadowBlur=14;ctx.shadowColor=sk.g;ctx.beginPath();ctx.ellipse(0,0,rx,ry,0,0,TAU);ctx.stroke();ctx.restore();
+    }
+    ctx.restore();
+   }
+  }
+  return;
+ }
+ let live=ns.order.filter(e=>e&&e.hp>0);
+ if(ns.phase==='pull'&&live.length){
+  let cx=0,cy=0;for(let e of live){cx+=e.x;cy+=e.y}cx/=live.length;cy/=live.length;
+  let p=clamp(ns.t/NEEDLE_PULL_DELAY,0,1),rr=NEEDLE_PULL_RADIUS*(1-p*.45);
+  ctx.save();ctx.globalCompositeOperation='lighter';ctx.translate(clamp(cx,blue.r+56,W-blue.r-56),clamp(cy,blue.r+56,H-blue.r-56));ctx.rotate(t*1.6);
+  ctx.globalAlpha=.26+.16*Math.sin(t*14);ctx.strokeStyle=sk.a;ctx.lineWidth=2;ctx.setLineDash([9,9]);ctx.shadowBlur=12;ctx.shadowColor=sk.g;
+  ctx.beginPath();ctx.arc(0,0,rr,0,TAU);ctx.stroke();ctx.setLineDash([]);
+  ctx.globalAlpha=.08+.05*Math.sin(t*14);ctx.fillStyle=sk.c;ctx.beginPath();ctx.arc(0,0,rr,0,TAU);ctx.fill();
+  ctx.restore();
+ }
+ for(let i=0;i<live.length;i++){
+  let e=live[i],pulling=ns.phase==='pull',tug=ns.phase==='tug';
+  let wave=pulling?2+Math.sin(t*46+i)*2.4:5,ph=t*(pulling?36:22)+i*1.7,al=ns.phase==='dash'?.72:.95;
+  needleStrokeThread(blue.x,blue.y,e.x,e.y,sk.a,sk.g,2.4+(pulling?1.6:0),wave,ph,al);
+  ctx.save();ctx.translate(e.x,e.y);ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
+  for(let c=0;c<2;c++){
+   let ang=t*(3+c*1.4)+c*TAU/2+i,rx=e.r+9+c*2,ry=e.r*.4+2;
+   ctx.save();ctx.rotate(ang);ctx.globalAlpha=(tug?.35:.6);ctx.strokeStyle=sk.a;ctx.lineWidth=2;ctx.shadowBlur=12;ctx.shadowColor=sk.g;ctx.beginPath();ctx.ellipse(0,0,rx,ry,0,0,TAU);ctx.stroke();ctx.restore();
+  }
+  ctx.restore();
+ }
+ if(ns.phase==='tug'&&ns.binds){for(let b of ns.binds){let e=b.e;if(!e||e.hp<=0)continue;needleStrokeThread(b.fromX,b.fromY,e.x,e.y,'#ffffff',sk.g,2,2,t*40,.6)}}
+}
+
+/* ----- Needle drawn in the ball's hand + cooldown arc + Threaded Surge timer arc ----- */
+function drawNeedleUI(b){
+ let sk=currentSkin(),R=b.r,t=elapsed,ready=weaponCd<=0,boost=Math.max(wFire,wSkill,needleSkill||needleThrust||needleRapid?1:0);
+ let acc=(typeof prismAcc==='function')?prismAcc(sk,equippedSkin):sk.accent;
+ ctx.save();ctx.translate(b.x,b.y);ctx.lineCap='round';ctx.lineJoin='round';
+ // primary cooldown arc
+ let fr=clamp(1-weaponCd/NEEDLE_PRIMARY_CD,0,1);
+ ctx.save();ctx.rotate(wAim);ctx.lineWidth=3;
+ ctx.strokeStyle=sk.glow;ctx.globalAlpha=.25;ctx.beginPath();ctx.arc(0,0,R+29,-.6,.6);ctx.stroke();
+ ctx.globalAlpha=ready?.55+.3*Math.sin(t*8):.9;ctx.strokeStyle=acc;ctx.shadowBlur=12;ctx.shadowColor=sk.glow;
+ ctx.beginPath();ctx.arc(0,0,R+29,-.6,-.6+1.2*fr);ctx.stroke();ctx.restore();
+ // Threaded Surge timer arc (gold)
+ if(needleBonusT>0){
+  let bf=clamp(needleBonusT/NEEDLE_BONUS_TIME,0,1);
+  ctx.save();ctx.rotate(-Math.PI/2);ctx.strokeStyle='#ffd36e';ctx.shadowBlur=16;ctx.shadowColor='#ffb347';ctx.globalAlpha=.92;ctx.lineWidth=3.4;
+  ctx.beginPath();ctx.arc(0,0,R+40,0,TAU*bf);ctx.stroke();
+  ctx.globalAlpha=.32;ctx.lineWidth=1.6;ctx.beginPath();ctx.arc(0,0,R+40,0,TAU);ctx.stroke();ctx.restore();
+ }
+ // needle in hand
+ let fire=wFire>0?Math.sin((1-wFire)*Math.PI):0,cast=needleSkill?1:0;
+ ctx.save();ctx.rotate(wAim+Math.sin(t*2.2)*.05-.28+fire*.22);
+ let bx=R+4+fire*26+(cast?Math.sin(t*30)*2:0);
+ ctx.shadowBlur=12;ctx.shadowColor=sk.glow;ctx.strokeStyle=acc;ctx.lineWidth=2.2;
+ ctx.beginPath();ctx.ellipse(bx,0,7,4.5,0,0,TAU);ctx.stroke();
+ ctx.globalAlpha=.55;ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(bx*.35,Math.sin(t*3)*10*(cast?2:1),bx*.7,-Math.cos(t*3)*12*(cast?2:1),bx,0);ctx.stroke();
+ ctx.globalAlpha=ready?1:.82;
+ let L=64+fire*18,grad=ctx.createLinearGradient(bx,0,bx+L,0);grad.addColorStop(0,sk.color);grad.addColorStop(.6,acc);grad.addColorStop(1,needleBonusT>0?'#ffd36e':'#ffffff');
+ ctx.shadowBlur=18+26*boost;ctx.shadowColor=needleBonusT>0?'#ffb347':sk.glow;ctx.fillStyle=grad;
+ ctx.beginPath();ctx.moveTo(bx+4,-2.6);ctx.lineTo(bx+L*.72,-2.6);ctx.lineTo(bx+L+10,0);ctx.lineTo(bx+L*.72,2.6);ctx.lineTo(bx+4,2.6);ctx.closePath();ctx.fill();
+ ctx.shadowBlur=8;ctx.strokeStyle='#ffffff';ctx.lineWidth=1.4;ctx.globalAlpha*=.9;ctx.beginPath();ctx.moveTo(bx+8,0);ctx.lineTo(bx+L*.92,0);ctx.stroke();
+ ctx.strokeStyle=acc;ctx.lineWidth=1.1;ctx.globalAlpha=.55;for(let i=0;i<3;i++){let u=bx+L*(.2+.16*i);ctx.beginPath();ctx.moveTo(u,-2.4);ctx.lineTo(u+6,2.4);ctx.stroke()}
+ if(boost>.02){ctx.globalAlpha=boost;ctx.fillStyle='#ffffff';ctx.shadowBlur=18;ctx.shadowColor=sk.glow;for(let i=0;i<4;i++){let an=i*Math.PI/2+t*5,rr=8+6*boost;ctx.beginPath();ctx.arc(bx+L+10+Math.cos(an)*rr,Math.sin(an)*rr,1.8,0,TAU);ctx.fill()}}
+ ctx.restore();
+ // rapid thrusts recharging arc (10s cooldown)
+ if(needleRapidCd>0&&!needleRapid){let rf=clamp(1-needleRapidCd/NEEDLE_RAPID_CD,0,1);ctx.save();ctx.rotate(-Math.PI/2);ctx.strokeStyle='#ffd36e';ctx.globalAlpha=rf>=1?.85:.5;ctx.lineWidth=2.2;ctx.shadowBlur=8;ctx.shadowColor='#ffb347';ctx.beginPath();ctx.arc(0,0,R+22,0,TAU*rf);ctx.stroke();ctx.restore()}
+ // rapid thrust ring (hold J)
+ if(needleRapid){ctx.save();ctx.rotate(-t*3);ctx.globalAlpha=.85;ctx.strokeStyle='#ffd36e';ctx.shadowBlur=14;ctx.shadowColor='#ffb347';ctx.lineWidth=2.2;ctx.setLineDash([6,6]);ctx.beginPath();ctx.arc(0,0,R+22,0,TAU);ctx.stroke();ctx.setLineDash([]);ctx.restore()}
+ // skill pulse ring
+ if(needleSkill){
+  let pulling=needleSkill.phase==='pull',tug=needleSkill.phase==='tug';
+  ctx.save();ctx.rotate(t*2.4);ctx.globalAlpha=pulling?(.35+.25*Math.sin(t*16)):(tug?.9:.58);ctx.strokeStyle=tug?'#ffffff':acc;ctx.shadowBlur=16;ctx.shadowColor=sk.glow;ctx.lineWidth=2.2;ctx.setLineDash([10,7]);ctx.beginPath();ctx.arc(0,0,R+17+(tug?6:0),0,TAU);ctx.stroke();ctx.setLineDash([]);ctx.restore();
+ }
+ ctx.restore();
+}
+
+/* Hooks: primary, skill, update, drawing, reset */
+{const _fpN=firePrimary;firePrimary=function(){if(state==='playing'&&equippedWeapon==='needle'){needlePrimary();return}return _fpN.apply(this,arguments)}}
+{const _skN=useSkill;useSkill=function(){if(state==='playing'&&equippedWeapon==='needle'){needleSkillCast();return}return _skN.apply(this,arguments)}}
+{const _upN=update;update=function(dt){_upN.apply(this,arguments);if(state==='playing'&&equippedWeapon==='needle')needleUpdate(dt)}}
+{const _dwuN=drawWeaponUI;drawWeaponUI=function(b){if(equippedWeapon==='needle'){drawNeedleUI(b);return}return _dwuN.apply(this,arguments)}}
+{const _dweN=drawWeaponEffects;drawWeaponEffects=function(){_dweN.apply(this,arguments);drawNeedleFx()}}
+{const _rsN=reset;reset=function(){_rsN.apply(this,arguments);needleReset()}}
+
+/* ===== RANGE WEAPONS: ARC COIL, STARFALL SEEKER, RAILSPIKE ===== */
+let coilFx=[],coilStorm=null,coilSurgeT=0,coilSurgeCd=0,coilTickAcc=0;
+let seekerFx=[],seekerLockT=0,seekerLockCd=0;
+let railFx=[],railCharging=false,railHoldT=0,railOver=0,railBurn=null;
+const COIL_PRIMARY_CD=2,COIL_RANGE=520,COIL_DMG=14,COIL_ARC_DMG=8,COIL_ARC_RANGE=180,COIL_ARC_COUNT=2,COIL_CHARGED_TIME=6,COIL_SURGE_TIME=12,COIL_SURGE_CD=12,COIL_STORM_CD=18,COIL_STORM_TIME=5,COIL_STORM_ZAP_DMG=10,COIL_STORM_INTERVAL=.5;
+const SEEKER_PRIMARY_CD=2,SEEKER_RANGE=560,SEEKER_DMG=12,SEEKER_MARK_TIME=8,SEEKER_MAX_MARKS=3,SEEKER_LOCK_TIME=5,SEEKER_LOCK_CD=12,SEEKER_DETONATION_DMG=15,SEEKER_DETONATION_RADIUS=150;
+const RAIL_PRIMARY_CD=2.5,RAIL_CHARGE_TIME=1.2,RAIL_MIN_DMG=15,RAIL_MAX_DMG=45,RAIL_BURN_DMG=6,RAIL_OVER_COUNT=3,RAIL_OVER_CD=18,RAIL_MAG_BREAK_DMG=10;
+const COIL_C='#7df9ff',SEEKER_C='#ffe9a8',RAIL_C='#ffffff';
+function rangeLiving(){let a=[];for(let e of enemies){if(e&&e.hp>0&&!e.shadowAlly)a.push(e)}return a}
+function rangeNearestTarget(range){let t=null,best=range;for(let e of rangeLiving()){let d=Math.hypot(e.x-blue.x,e.y-blue.y)-e.r;if(d<=best&&!t){best=d;t=e}}return t}
+function rangeMarkedList(){let a=[];for(let e of rangeLiving())if((e.seekerMark||0)>0)a.push(e);return a}
+function rangeChargedList(){let a=[];for(let e of rangeLiving())if((e.coilCharged||0)>0)a.push(e);return a}
+function applyCoilCharged(e){if(e&&e.hp>0)e.coilCharged=COIL_CHARGED_TIME}
+function applySeekerMark(e){if(!e||e.hp<=0)return;let m=(e.seekerMark||0);if(m<SEEKER_MAX_MARKS)e.seekerMark=m+1;else e.seekerMark=SEEKER_MAX_MARKS;e.seekerMarkT=SEEKER_MARK_TIME}
+function tickMarks(dt){for(let e of rangeLiving()){if((e.coilCharged||0)>0)e.coilCharged=Math.max(0,e.coilCharged-dt);if((e.seekerMark||0)>0){if((e.seekerMarkT||0)>0)e.seekerMarkT=Math.max(0,e.seekerMarkT-dt);if(e.seekerMarkT<=0){e.seekerMark=0;e.seekerMarkT=0}}}}
+function rangeReset(){coilFx.length=0;coilStorm=null;coilSurgeT=0;coilSurgeCd=0;coilTickAcc=0;seekerFx.length=0;seekerLockT=0;seekerLockCd=0;railFx.length=0;railCharging=false;railHoldT=0;railOver=0;railBurn=null;if(typeof enemies!=='undefined'&&enemies)for(let e of enemies){e.coilCharged=0;e.seekerMark=0;e.seekerMarkT=0}}
+function rangeCoilMul(target,label){if(target&&target.isEnemy&&target.coilCharged>0&&String(label||'').indexOf('ARC COIL')===0)return 1.15;return 1}
+function rangeSeekerMul(target){if(target&&target.isEnemy&&target.seekerMark>0)return 1+0.08*(target.seekerMark||0);return 1}
+/* ===== ARC COIL ===== */
+function coilPrimary(){if(state!=='playing'||equippedWeapon!=='coil'||weaponCd>0||coilStorm||coilSurgeT>0)return;let t=rangeNearestTarget(COIL_RANGE);if(!t)return;weaponCd=COIL_PRIMARY_CD;wFire=1;damage(t,COIL_DMG+meleeSkinBonus(),t.x,t.y,'ARC COIL',COIL_C);applyCoilCharged(t);coilFx.push({kind:'line',x1:blue.x,y1:blue.y,x2:t.x,y2:t.y,life:.4,max:.4,color:COIL_C,glow:'#ffffff',thin:false});let used={};used[t]=1;let arcTargets=[];let arcCount=Math.min(COIL_ARC_COUNT+(coilSurgeT>0?1:0),Math.max(0,rangeLiving().length-1));for(let i=0;i<arcCount;i++){let best=null,bd=COIL_ARC_RANGE;for(let e of rangeLiving()){if(used[e])continue;let d=Math.hypot(e.x-t.x,e.y-t.y);if(d<=bd){bd=d;best=e}}if(!best)break;used[best]=1;arcTargets.push(best);let dmg=Math.round(COIL_ARC_DMG*(coilSurgeT>0?1.5:1));damage(best,dmg+meleeSkinBonus(),best.x,best.y,'ARC COIL',COIL_C);applyCoilCharged(best);coilFx.push({kind:'line',x1:t.x,y1:t.y,x2:best.x,y2:best.y,life:.4,max:.4,color:COIL_C,glow:'#ffffff',thin:false})}sfx('shoot');sfx('hit')}
+function coilSkillCast(){if(state!=='playing'||equippedWeapon!=='coil'||skillCd>0||coilStorm||coilSurgeT>0)return;skillCd=COIL_STORM_CD;coilStorm={t:0};texts.push({x:blue.x,y:blue.y-blue.r-48,text:'STORM CELL',color:COIL_C,life:1.1});sfx('skill')}
+function coilStormStep(){let t=rangeNearestTarget(COIL_RANGE);if(t){damage(t,COIL_STORM_ZAP_DMG+meleeSkinBonus(),t.x,t.y,'ARC COIL',COIL_C);applyCoilCharged(t);ring(t.x,t.y,COIL_C,70,'prism');sfx('hit')}}
+function coilStormEnd(){let ch=rangeChargedList();for(let e of ch){for(let o of rangeLiving()){if(Math.hypot(o.x-e.x,o.y-e.y)<=SEEKER_DETONATION_RADIUS)damage(o,SEEKER_DETONATION_DMG+meleeSkinBonus(),o.x,o.y,'ARC COIL BURST',COIL_C)}}}
+function coilUpdate(dt){for(let f of coilFx)f.life-=dt;coilFx=coilFx.filter(f=>f.life>0);if(coilStorm){coilStorm.t+=dt;if(coilStorm.t>=COIL_STORM_INTERVAL){coilStorm.t=0;coilStormStep()}if(coilStorm.t>=COIL_STORM_TIME){coilStorm=null;coilStormEnd()}}if(coilSurgeT>0){coilSurgeT=Math.max(0,coilSurgeT-dt);if(coilSurgeT<=0)coilSurgeCd=COIL_SURGE_CD}else if(coilSurgeCd>0){coilSurgeCd=Math.max(0,coilSurgeCd-dt);if(coilSurgeCd<=0&&rangeChargedList().length>=3){coilSurgeT=COIL_SURGE_TIME;texts.push({x:blue.x,y:blue.y-blue.r-68,text:'CIRCUIT SURGE',color:'#ffd36e',life:1.5});sfx('sunReady')}}coilTickAcc+=dt;if(coilTickAcc>=1){coilTickAcc=0;let ch=rangeChargedList();for(let e of ch){let near=ch.some(o=>o!==e&&Math.hypot(o.x-e.x,o.y-e.y)<=200);if(near)damage(e,1,e.x,e.y,'ARC COIL SPARK',COIL_C)}}tickMarks(dt)}
+/* ===== STARFALL SEEKER ===== */
+function seekerPrimary(){if(state!=='playing'||equippedWeapon!=='seeker'||weaponCd>0)return;let targets=[];if(seekerLockT>0){let list=rangeMarkedList();targets=list.slice(0,2)}else{let t=rangeNearestTarget(SEEKER_RANGE);if(t)targets=[t]}if(!targets.length)return;weaponCd=SEEKER_PRIMARY_CD;wFire=1;for(let t of targets){damage(t,SEEKER_DMG+meleeSkinBonus(),t.x,t.y,'SEEKER BOLT',SEEKER_C);applySeekerMark(t);ring(t.x,t.y,SEEKER_C,90,'prism');sfx('hit')}}
+function seekerSkillCast(){if(state!=='playing'||equippedWeapon!=='seeker'||skillCd>0)return;let list=rangeMarkedList();if(!list.length){toast('SEEKER SALVO NO MARKED TARGETS');return}skillCd=18;texts.push({x:blue.x,y:blue.y-blue.r-48,text:'SALVO',color:SEEKER_C,life:1.1});for(let t of list.slice(0,5)){damage(t,SEEKER_DMG+meleeSkinBonus(),t.x,t.y,'SEEKER BOLT',SEEKER_C);applySeekerMark(t);seekerDetonateMark(t)}}
+function seekerDetonateMark(e){if(!e||e.hp<=0||!(e.seekerMark>0))return;for(let o of rangeLiving()){if(Math.hypot(o.x-e.x,o.y-e.y)<=SEEKER_DETONATION_RADIUS)damage(o,SEEKER_DETONATION_DMG+meleeSkinBonus(),o.x,o.y,'SEEKER DETONATION',SEEKER_C)}}
+function seekerUpdate(dt){if(seekerLockT>0){seekerLockT=Math.max(0,seekerLockT-dt);if(seekerLockT<=0)seekerLockCd=SEEKER_LOCK_CD}else if(seekerLockCd>0){seekerLockCd=Math.max(0,seekerLockCd-dt);if(seekerLockCd<=0&&rangeMarkedList().length>=3){seekerLockT=SEEKER_LOCK_TIME;texts.push({x:blue.x,y:blue.y-blue.r-68,text:'FULL LOCK',color:'#ffd36e',life:1.5});sfx('sunReady')}}tickMarks(dt)}
+/* ===== RAILSPIKE ===== */
+function railPrimary(){if(state!=='playing'||equippedWeapon!=='rail'||weaponCd>0)return;if(railOver>0){railOver--;railRelease(1);return}if(railCharging)return;railCharging=true;railHoldT=0}
+function railRelease(charge){let targets=[],magBreak=false;let ang=wAim;let maxD=1400;for(let e of rangeLiving()){let dx=e.x-blue.x,dy=e.y-blue.y;let d=Math.hypot(dx,dy);if(d>maxD)continue;let a=Math.atan2(dy,dx);let diff=Math.abs(Math.atan2(Math.sin(a-ang),Math.cos(a-ang)));if(diff<0.35&&d>blue.r+e.r+2)targets.push(e)}targets.sort((a,b)=>Math.hypot(a.x-blue.x,a.y-blue.x)-Math.hypot(b.x-blue.x,b.y-blue.x));let dmg=Math.round(RAIL_MIN_DMG+(RAIL_MAX_DMG-RAIL_MIN_DMG)*charge);let farthest=0;for(let t of targets){damage(t,dmg+meleeSkinBonus(),t.x,t.y,'RAIL SPIKE',RAIL_C);let d=Math.hypot(t.x-blue.x,t.y-blue.y);if(d>farthest)farthest=d;railFx.push({kind:'line',x1:blue.x,y1:blue.y,x2:t.x,y2:t.y,life:.5,max:.5,color:RAIL_C,glow:'#ffffff',thin:false})}for(let t of targets){damage(t,RAIL_BURN_DMG,t.x,t.y,'RAIL BURN',RAIL_C)}railFx.push({kind:'line',x1:blue.x,y1:blue.y,x2:blue.x+Math.cos(ang)*farthest,y2:blue.y+Math.sin(ang)*farthest,life:.5,max:.5,color:RAIL_C,glow:'#ffffff',thin:false});if(targets.length>=3){weaponCd=Math.max(0,weaponCd-1);magBreak=true;for(let o of rangeLiving()){if(Math.hypot(o.x-blue.x,o.y-blue.y)<=150)damage(o,RAIL_MAG_BREAK_DMG+meleeSkinBonus(),o.x,o.y,'MAG BREAK',RAIL_C)}sfx('skill');toast('MAG BREAK')}railCharging=false;railHoldT=0;if(!magBreak)weaponCd=RAIL_PRIMARY_CD}
+function railSkillCast(){if(state!=='playing'||equippedWeapon!=='rail'||skillCd>0)return;skillCd=RAIL_OVER_CD;railOver=RAIL_OVER_COUNT;texts.push({x:blue.x,y:blue.y-blue.r-48,text:'OVERCHARGE',color:'#ffd36e',life:1.1});sfx('skill')}
+function railUpdate(dt){if(railCharging){railHoldT+=dt;if(railHoldT>=RAIL_CHARGE_TIME){railRelease(1);return}}}
+function drawRangeFx(){if(state!=='playing')return;for(let f of coilFx){let al=clamp(f.life/f.max,0,1);ctx.save();ctx.beginPath();ctx.moveTo(f.x1,f.y1);ctx.lineTo(f.x2,f.y2);ctx.strokeStyle=f.color;ctx.globalAlpha=al*.9;ctx.lineWidth=4*al+1;ctx.shadowBlur=12;ctx.shadowColor=f.glow;ctx.stroke();ctx.restore()}for(let f of railFx){let al=clamp(f.life/f.max,0,1);ctx.save();ctx.beginPath();ctx.moveTo(f.x1,f.y1);ctx.lineTo(f.x2,f.y2);ctx.strokeStyle=f.color;ctx.globalAlpha=al*.9;ctx.lineWidth=5*al+1;ctx.shadowBlur=12;ctx.shadowColor=f.glow;ctx.stroke();ctx.restore()}for(let e of rangeLiving()){if((e.coilCharged||0)>0)ring(e.x,e.y,COIL_C,70,'prism');if((e.seekerMark||0)>0)ring(e.x,e.y,SEEKER_C,90,'prism')}}
+/* Hooks: range weapons */
+{const _fpR=firePrimary;firePrimary=function(){if(state==='playing'&&equippedWeapon==='coil'){coilPrimary();return}if(state==='playing'&&equippedWeapon==='seeker'){seekerPrimary();return}if(state==='playing'&&equippedWeapon==='rail'){railPrimary();return}return _fpR.apply(this,arguments)}}
+{const _skR=useSkill;useSkill=function(){if(state==='playing'&&equippedWeapon==='coil'){coilSkillCast();return}if(state==='playing'&&equippedWeapon==='seeker'){seekerSkillCast();return}if(state==='playing'&&equippedWeapon==='rail'){railSkillCast();return}return _skR.apply(this,arguments)}}
+{const _upR=update;update=function(dt){_upR.apply(this,arguments);if(state==='playing'&&equippedWeapon==='coil')coilUpdate(dt);if(state==='playing'&&equippedWeapon==='seeker')seekerUpdate(dt);if(state==='playing'&&equippedWeapon==='rail')railUpdate(dt)}}
+{const _dweR=drawWeaponEffects;drawWeaponEffects=function(){_dweR.apply(this,arguments);drawRangeFx()}}
+{const _rsR=reset;reset=function(){_rsR.apply(this,arguments);rangeReset()}}
 /* ===== clean weapon descriptions ===== */
 (function(){
  const CLEAN={
@@ -6773,7 +7531,11 @@ function drawMonoRazorsFx(){
   laser:{n:'Laser Beam',p:'A quick shot that deals 7 damage.',s:'10 damage per second for 4s.'},
   trap:{n:'Homing Trap',p:'Place a trap that explodes for 20 AOE damage. Max 5 traps.',s:'Traps chase one enemy for 10s.'},
   disc:{n:'Scattering Discs',p:'Throw a disc that pierces once and returns. 10 damage per hit.',s:'3 discs for 5s, 10 damage per hit.'},
-  razor:{n:'Flashy Cut',p:'Two swings, 10 damage each. Reflects shots and parries well.',s:'Stun a target for 5s, then slash through it.'}
+  razor:{n:'Flashy Cut',p:'Two swings, 10 damage each. Reflects shots and parries well.',s:'Stun a target for 5s, then slash through it.'},
+  needle:{n:'Binded Thread',p:'Needle Thrust: fling a string at the nearest enemy in range (430px) and dash through it for 20 damage. Marks it Threaded for 10s: 30% slow, can’t heal, and bleeds for 3 damage/s over 5s. Hold J while any enemy is Threaded to unleash Rapid Thrusts (10s cooldown): lock the nearest Threaded enemy and dash through it 6 times for 10 damage per pass. With 3+ enemies Threaded, gain Threaded Surge: 100% crit rate, +150% crit dmg and 50% damage reduction for 20s (20s cooldown).',s:'Bind up to 3 enemies (80% slow for 1s), dash through them for 35 damage and a 5s stun, then 2s later pull them into a knot for 25 AOE damage.'},
+  coil:{n:'Storm Cell',p:'Chain Zap (J): bolt the nearest enemy for 14 damage, then arc to up to 2 more for 8 each. Hit enemies become Charged for 6s; Charged enemies take +15% Arc Coil damage and spark each other for 1 damage/s. 3+ Charged grant Circuit Surge (12s): arcs jump +1 target and deal +50% arc damage.',s:'Storm Cell (K, 18s cooldown): for 5s, zap the nearest enemy for 10 every 0.5s and refresh Charged. When it ends, every Charged enemy bursts for 15 AOE damage.'},
+  seeker:{n:'Salvo',p:'Seeker Bolt (J): a slow homing star deals 12 damage and plants a Target mark for 8s, up to 3 marks (+8% damage taken from all sources per mark). 3+ marked enemies grant Full Lock (5s): bolts fire two at a time.',s:'Salvo (K, 18s cooldown): launch 5 homing bolts at marked enemies. Each bolt detonates its mark for 15 AOE damage.'},
+  rail:{n:'Overcharge',p:'Hold J to charge up to 1.2s, release to fire a piercing rail beam: 15-45 damage plus a burning line (6 damage/s for 1s). Piercing 3+ enemies triggers Mag Break: refunds 1s cooldown and releases a 10-damage shockwave.',s:'Overcharge (K, 18s cooldown): next 3 shots are instantly fully charged and fire a wider beam.'}
  };
  for(const id in CLEAN){const w=weaponData[id];if(w){w.cleanName=CLEAN[id].n;w.cleanP=CLEAN[id].p;w.cleanS=CLEAN[id].s}}
 })();
@@ -7015,7 +7777,8 @@ function grantInsectHashira(){
  skinBadgeSeen=false;saveNewSkins();saveSkins();
  localStorage.setItem('neonOrbitClr103','1');
 }
-const TRIAL_COST=1000,TRIAL2_COST=1500,TRIAL3_COST=1000;
+// Every Core Trial costs 500 coins net per run (entry - replay reward) and has the same 70% chance of 1-3 Exclusive Shards on clear.
+const TRIAL_COST=1000,TRIAL2_COST=1500,TRIAL3_COST=1500;
 function isTrialStage(s=stage){return s===TRIAL_STAGE||s===TRIAL2_STAGE||s===TRIAL3_STAGE}
 function isWaveTrial(s=stage){return s===TRIAL2_STAGE||s===TRIAL3_STAGE}
 function trialWaves(s=stage){return s===TRIAL3_STAGE?TRIAL3_WAVES:TRIAL2_WAVES}
@@ -7077,18 +7840,18 @@ function endTrial(){
   $('questTimer').textContent='CORE TRIALS';
   list.className='questlist';
   list.style.overflowY='auto';list.style.gap='12px';
-  let note=!trialsOpen?'LOCKED - CLEAR CHAPTER 2 BOSS (2-10) TO ENTER':!hasHammer?'NEED PULSE BREAKER TO ENTER':cleared?'THE PRIDEFUL SUN HAS BEEN CONQUERED':'THE PRIDEFUL SUN - 2x MINI-BOSS - +100 COINS';
-  let chip=cleared?'CLEARED':'REWARD - THE PRIDE (EXCLUSIVE)';
+  let note=!trialsOpen?'LOCKED - CLEAR CHAPTER 2 BOSS (2-10) TO ENTER':!hasHammer?'NEED PULSE BREAKER TO ENTER':cleared?'THE PRIDEFUL SUN HAS BEEN CONQUERED':'THE PRIDEFUL SUN';
+  let chip=(cleared?'CLEARED':'REWARD - THE PRIDE (EXCLUSIVE)')+' · 70%: 1-3 EXCLUSIVE SHARDS';
   let can=trialsOpen&&hasHammer&&canPay;
   let btnLabel=!trialsOpen?'LOCKED - CLEAR CHAPTER 2 BOSS':!hasHammer?'NEEDS PULSE BREAKER':!canPay?'NEED '+TRIAL_COST+' COINS':'ENTER - '+TRIAL_COST+' COINS';
-  let t1='<div class="skinq"><div class="sq-core">&#9728;</div><div class="sq-eyebrow">/// CORE TRIALS - TRIAL 1</div><div class="sq-title">THE PRIDEFUL SUN</div><div class="sq-sub">2x MINI-BOSS BRUTE - +100 COINS</div><div class="sq-chip">'+chip+'</div><div class="sq-note">'+note+'</div><button class="btn" id="trialStartBtn" style="margin-top:10px;max-width:280px"'+(can?'':' disabled')+'>'+btnLabel+'</button></div>';
+  let t1='<div class="skinq"><div class="sq-core">&#9728;</div><div class="sq-eyebrow">/// CORE TRIALS - TRIAL 1</div><div class="sq-title">THE PRIDEFUL SUN</div><div class="sq-chip">'+chip+'</div><div class="sq-note">'+note+'</div><button class="btn" id="trialStartBtn" style="margin-top:10px;max-width:280px"'+(can?'':' disabled')+'>'+btnLabel+'</button></div>';
   let note2=!trialsOpen?'LOCKED - CLEAR CHAPTER 2 BOSS (2-10) TO ENTER':!hasRazor?'LOCKED - NEED MONO RAZORS TO ENTER':cleared2?'CLEARED - THE SHADOW SHOWDOWN HAS BEEN CONQUERED':'5 WAVES - BUFFED ENEMIES - NO RETRIES';
-  let chip2=cleared2?'CLEARED':'REWARD - SHADOW MONARCH (EXCLUSIVE)';
+  let chip2=(cleared2?'CLEARED':'REWARD - SHADOW MONARCH (EXCLUSIVE)')+' · 70%: 1-3 EXCLUSIVE SHARDS';
   let can2=trialsOpen&&hasRazor&&canPay2;
   let btn2=!trialsOpen?'LOCKED - CLEAR CHAPTER 2 BOSS':!hasRazor?'NEEDS MONO RAZORS':!canPay2?'NEED '+TRIAL2_COST+' COINS':'ENTER - '+TRIAL2_COST+' COINS';
-  let t2='<div class="skinq" style="filter:saturate(.9)"><div class="sq-core" style="background:radial-gradient(circle at 35% 30%,#d7d0ff,#7b63ff 30%,#3b2a86 62%,#120a24 100%);box-shadow:0 0 32px #7b63ff99,0 0 70px #3b2a8644">&#9789;</div><div class="sq-eyebrow">/// CORE TRIALS - TRIAL 2</div><div class="sq-title" style="background:linear-gradient(90deg,#d7d0ff,#9f8cff,#54e5ff,#d7d0ff);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent">THE SHADOW SHOWDOWN</div><div class="sq-sub">5 WAVES - WAVE REWARDS - +150 COINS</div><div class="sq-chip">'+chip2+'</div><div class="sq-note">'+note2+'</div><button class="btn" id="trial2StartBtn" style="margin-top:10px;max-width:280px"'+(can2?'':' disabled')+'>'+btn2+'</button></div>';
-  let note3=!trialsOpen?'LOCKED - CLEAR CHAPTER 2 BOSS (2-10) TO ENTER':cleared3?'CLEARED - THE WISTERIA FROST TRIAL HAS BEEN CONQUERED':'3 WAVES - KATANA LOCKED - THUNDERSTRIKE / FROSTBITE / BLOSSOM VALE SKINS ALLOWED - INSECT HASHIRA + INSECT KATANA AWAKENS THE ICE DEMON: 1800 HP, 2X SPEED + DAMAGE BELOW 60%, POISON IMMUNE, FLESH MUTATION EVERY 10s - NO RETRIES';
-  let chip3=cleared3?'CLEARED':'REWARD - INSECT HASHIRA (EXCLUSIVE)';
+  let t2='<div class="skinq" style="filter:saturate(.9)"><div class="sq-core" style="background:radial-gradient(circle at 35% 30%,#d7d0ff,#7b63ff 30%,#3b2a86 62%,#120a24 100%);box-shadow:0 0 32px #7b63ff99,0 0 70px #3b2a8644">&#9789;</div><div class="sq-eyebrow">/// CORE TRIALS - TRIAL 2</div><div class="sq-title" style="background:linear-gradient(90deg,#d7d0ff,#9f8cff,#54e5ff,#d7d0ff);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent">THE SHADOW SHOWDOWN</div><div class="sq-chip">'+chip2+'</div><div class="sq-note">'+note2+'</div><button class="btn" id="trial2StartBtn" style="margin-top:10px;max-width:280px"'+(can2?'':' disabled')+'>'+btn2+'</button></div>';
+  let note3=!trialsOpen?'LOCKED - CLEAR CHAPTER 2 BOSS (2-10) TO ENTER':cleared3?'CLEARED - THE WISTERIA FROST TRIAL HAS BEEN CONQUERED':'3 WAVES - DEMONS - NO RETRIES';
+  let chip3=(cleared3?'CLEARED':'REWARD - INSECT HASHIRA (EXCLUSIVE)')+' · 70%: 1-3 EXCLUSIVE SHARDS';
   let can3=trialsOpen&&canPay3;
   let btn3=!trialsOpen?'LOCKED - CLEAR CHAPTER 2 BOSS':!canPay3?'NEED '+TRIAL3_COST+' COINS':'ENTER - '+TRIAL3_COST+' COINS';
   let t3='<div class="skinq" style="filter:saturate(1)"><div class="sq-core" style="background:radial-gradient(circle at 35% 30%,#f4eaff,#c084fc 28%,#67d8ff 62%,#1a1030 100%);box-shadow:0 0 32px #c084fc99,0 0 70px #67d8ff44">&#10022;</div><div class="sq-eyebrow">/// CORE TRIALS - TRIAL 3</div><div class="sq-title" style="background:linear-gradient(90deg,#e9d5ff,#c084fc,#9be7ff,#67d8ff,#e9d5ff);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent">WISTERIA FROST TRIAL</div><div class="sq-chip">'+chip3+'</div><div class="sq-note">'+note3+'</div><button class="btn" id="trial3StartBtn" style="margin-top:10px;max-width:280px"'+(can3?'':' disabled')+'>'+btn3+'</button></div>';
@@ -7121,7 +7884,7 @@ function prideUpdate(dt){
    if(pull>0){e.x=clamp(e.x+dx/d*pull,40,W-40);e.y=clamp(e.y+dy/d*pull,40,H-40)}
   }
   if(d<=blue.r+e.r+10&&prideSunCd<=0){
-   prideSunCd=8;e.sunSlow=3;e.attack=null;
+   prideSunCd=hasApex('pride')?5:8;e.sunSlow=3;e.attack=null;
    kbs.push({t:e,vx:-dx/d*46,vy:-dy/d*46});
    if(!burning.find(b=>b.target===e))burning.push({target:e,life:5,tick:0});
    texts.push({x:e.x,y:e.y-36,text:'SUN TOUCH',color:'#ffd36e',life:.8});
@@ -7132,7 +7895,7 @@ function prideUpdate(dt){
  }
  if(prideTick<=0){
   prideTick=1;
-  for(let e of enemies){if(e.hp>0&&Math.hypot(e.x-blue.x,e.y-blue.y)<=PRIDE_HALO+e.r)damage(e,5,e.x,e.y,'AURA','#ffe58a')}
+  for(let e of enemies){if(e.hp>0&&Math.hypot(e.x-blue.x,e.y-blue.y)<=PRIDE_HALO+e.r)damage(e,hasApex('pride')?8:5,e.x,e.y,'AURA','#ffe58a')}
  }
  prideSpark-=dt;
  if(prideSpark<=0){
@@ -10431,7 +11194,7 @@ function updateGroveWarden(e,dt){let T=hostileTarget(e),dx=T.x-e.x,dy=T.y-e.y,d=
    if(a.t<=0)e.attack=null; return; }
   if(a.k==='pillars'){ if(!a.done){a.done=true; for(let i=0;i<3;i++){let ang=e.aim+(i-1)*0.8, dist=120+i*20; rootPillars.push({x:clamp(e.x+Math.cos(ang)*dist,70,W-70),y:clamp(e.y+Math.sin(ang)*dist,70,H-70),r:28,life:6,max:6,hp:45,maxHp:45}); } ring(e.x,e.y,'#8fffab',120,'plain'); burst(e.x,e.y,'#9dffb8',16,6,'leaf'); sfx('root'); texts.push({x:e.x,y:e.y-e.r-22,text:'ROOT WALL',color:'#baffc2',life:.8}); } if(a.t<=0)e.attack=null; return; }
  }
- if(e.healCd<=0 && e.hp/e.max<.6){ e.healCd=16; let healed=false; if(ihHealBlocked(e)){texts.push({x:e.x,y:e.y-e.r-26,text:'HEAL BLOCKED',color:'#c084fc',life:.8})}else{e.hp=Math.min(e.max,e.hp+20)} for(let o of enemies){if(o!==e&&o.hp>0&&!o.shadowAlly&&Math.hypot(o.x-e.x,o.y-e.y)<260&&!ihHealBlocked(o)){o.hp=Math.min(o.max,o.hp+10); ring(o.x,o.y,'#7dff9c',50,'plain'); healed=true;}} ring(e.x,e.y,'#9fffba',100,'plain'); burst(e.x,e.y,'#baffc2',18,5,'leaf'); texts.push({x:e.x,y:e.y-e.r-26,text:'SAP PULSE',color:'#baffc2',life:.9}); sfx('bloom'); }
+ if(e.healCd<=0 && e.hp/e.max<.6){ e.healCd=16; let healed=false; if(ihHealBlocked(e)||needleHealBlocked(e)){texts.push({x:e.x,y:e.y-e.r-26,text:'HEAL BLOCKED',color:needleHealBlocked(e)?'#ff8a9a':'#c084fc',life:.8})}else{e.hp=Math.min(e.max,e.hp+20)} for(let o of enemies){if(o!==e&&o.hp>0&&!o.shadowAlly&&Math.hypot(o.x-e.x,o.y-e.y)<260&&!ihHealBlocked(o)&&!needleHealBlocked(o)){o.hp=Math.min(o.max,o.hp+10); ring(o.x,o.y,'#7dff9c',50,'plain'); healed=true;}} ring(e.x,e.y,'#9fffba',100,'plain'); burst(e.x,e.y,'#baffc2',18,5,'leaf'); texts.push({x:e.x,y:e.y-e.r-26,text:'SAP PULSE',color:'#baffc2',life:.9}); sfx('bloom'); }
  if(e.specialCd<=0&&d<360){e.attack={k:'pillars',t:.5,wind:.5,done:false}; e.specialCd=FOES.grovewarden.skillCd; return;}
  if(e.attackCd<=0&&d<=e.r+120){e.attack={k:'slam',t:.85,wind:.85,hit:false}; e.attackCd=FOES.grovewarden.attackCd; ring(e.x,e.y,'#8fffab',70,'plain'); texts.push({x:e.x,y:e.y-e.r-20,text:'ROOT SLAM',color:'#baffc2',life:.6}); }
 }
@@ -12450,6 +13213,14 @@ function ihWeaponUI(b){
   if(k==='l'){ihTogglePI();return}
  });
 }
+
+
+
+
+
+
+
+
 
 
 

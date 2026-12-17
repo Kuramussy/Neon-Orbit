@@ -218,6 +218,20 @@ html[data-gfx=high] .selcard,html[data-gfx=high] .stagebtn.ch2{animation:cardIn 
 #weapons .wpstat em{display:block;color:#7fa0bd;font-size:10px;font-style:normal;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
 #weapons .wpstat b{display:block;margin-top:3px;color:#eaf8ff;font-size:15px;line-height:1.35;letter-spacing:.02em;overflow-wrap:anywhere}
 #weapons #wpMoves{font-size:13px;line-height:1.6;color:#d3e4f3}#weapons #wpMoves b{font-size:11px;color:#ffc766;margin-bottom:3px}
+#weapons .spbox.wplv{border-left-color:#ffc94d;background:linear-gradient(100deg,#1a2233,#0b1c33)}
+#weapons .wplvhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+#weapons .wplvhead b{font-size:15px;font-weight:900;letter-spacing:.1em;color:#ffe08a}
+#weapons .wplvhead span{font-size:10px;font-weight:800;letter-spacing:.14em;color:#9fe9ff}
+#weapons .wplvpips{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;margin:7px 0}
+#weapons .wplvpips i{display:block;height:7px;border-radius:3px;background:#12283d;border:1px solid #24425c}
+#weapons .wplvpips i.on{background:linear-gradient(90deg,#38dfff,#7be8ff);border-color:#7be8ff;box-shadow:0 0 8px #38dfff88}
+#weapons .wplvpips i.max{background:linear-gradient(90deg,#ffc94d,#fff3b0);border-color:#ffe08a;box-shadow:0 0 9px #ffc94d99}
+#weapons .wplvfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:24px}
+#weapons .wplvfoot span{font-size:9px;font-weight:800;letter-spacing:.13em;color:#8ea9c7}
+#weapons .wplvfoot em{font-style:normal;font-size:10px;font-weight:900;letter-spacing:.16em;color:#ffe08a}
+#weapons .wplvfoot #wpUpgradeBtn{flex:none;margin:0;border-color:#ffc94d99;color:#fff3b0;background:linear-gradient(100deg,#4a3a12,#2a1f08);white-space:nowrap}
+#weapons .wplvfoot #wpUpgradeBtn:hover:not(:disabled){background:#6a531c}
+#weapons .wplvfoot #wpUpgradeBtn:disabled{opacity:.45;cursor:default}
 @media(max-width:760px){#weapons .selwrap{grid-template-columns:1fr}#weapons .wpinfo{grid-template-columns:1fr}}
 html.touch #weapons .selcol,html.touch #weapons .selinfo{max-height:330px}html.touch #weapons #wpPrev{width:120px;height:120px}html.touch #weapons .wpinfo{grid-template-columns:140px minmax(0,1fr)}
 #nextBtn,#retryBtn{display:none}
@@ -230,7 +244,7 @@ html.touch #weapons .selcol,html.touch #weapons .selinfo{max-height:330px}html.t
 .shardchips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .shardchip{font-size:9px;letter-spacing:.04em;padding:2px 6px;border-radius:5px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#dff}
 .shardchip b{color:#fff}
-.shardchip.r-common{border-color:#c3d4e6}.shardchip.r-rare{border-color:#5ab8ff;color:#cfe8ff}.shardchip.r-epic{border-color:#c88aff;color:#ecd6ff}.shardchip.r-legendary{border-color:#ffc94d;color:#ffe9a8}.shardchip.r-mythic{border-color:#55ffe0;color:#bafff5}
+.shardchip.r-common{border-color:#c3d4e6}.shardchip.r-rare{border-color:#5ab8ff;color:#cfe8ff}.shardchip.r-epic{border-color:#c88aff;color:#ecd6ff}.shardchip.r-legendary{border-color:#ffc94d;color:#ffe9a8}.shardchip.r-mythic{border-color:#55ffe0;color:#bafff5}.shardchip.r-exclusive{border-color:#ff8de2;color:#ffd6f6}.shardchip.r-secret{border-color:#ffe9a8;color:#fff3c9}
 .spbox.skintree{grid-column:1/-1}
 .treehead{font-size:10px;letter-spacing:.08em;color:#9fefff;margin-bottom:8px}
 .treenote{font-size:9px;color:#9bb6cf;margin:-4px 0 6px}
@@ -335,3 +349,55 @@ html[data-gfx=medium] .overlay,html[data-gfx=low] .overlay{backdrop-filter:none}
 #trainPanel .trainSelBtn{display:block;justify-content:flex-start;width:100%;text-align:left;padding:5px 7px;border:1px solid #50728c;border-radius:5px;background:#101e33;color:#bfeaff;font:800 9px Segoe UI,sans-serif;letter-spacing:.05em;line-height:1.4;cursor:pointer}
 #trainPanel .trainSelBtn.on{border-color:#37dfff;background:#0b6380;color:#fff;box-shadow:0 0 10px #28dfff44}
 #trainPanel .trainSelBtn:hover{border-color:#37dfff}
+
+
+/* ===== INDIVIDUAL SKILL TREE UIs ===== */
+#skilltrees .panel{width:min(980px,97%);padding:16px 20px;max-height:100%;overflow:hidden;display:flex;flex-direction:column;border-color:#8f7bff99;box-shadow:0 0 55px #8f7bff3a,inset 0 0 34px #8f7bff14;text-align:center}
+#skilltrees h1{font-size:28px;margin:4px 0 4px}
+#skilltrees .sub{margin-bottom:6px;font-size:11px}
+#skilltrees .coinline{margin:4px 0 6px}
+#skilltrees > .panel > .btn{margin:0 auto;max-width:260px;padding:9px 14px;font-size:11px}
+.stwrap{display:grid;grid-template-columns:minmax(0,.62fr) minmax(0,1.5fr);gap:12px;margin:6px 0 10px;text-align:left;min-height:0;flex:1}
+.stcol{overflow:auto;max-height:min(430px,56vh);display:flex;flex-direction:column;gap:5px;padding-right:4px}
+.stgroup{font-size:9px;font-weight:900;letter-spacing:.22em;padding:5px 2px 2px;border-bottom:1px solid currentColor;opacity:.9}
+.stcard{display:flex;gap:8px;align-items:center;padding:6px 9px;border:1px solid #315878;border-radius:8px;background:#0a192c;color:#eaf8ff;cursor:pointer;text-align:left;font:inherit;position:relative;transition:border-color .15s,box-shadow .15s,background .15s}
+.stcard:hover{background:#0e2440}
+.stcard.on{border-color:var(--c);background:linear-gradient(90deg,color-mix(in srgb,var(--c) 18%,#0b1a2e),#0e2440);box-shadow:0 0 12px color-mix(in srgb,var(--c) 55%,transparent)}
+.stcard.unowned{opacity:.62}
+.storb{width:22px;height:22px;border-radius:50%;flex:none;box-shadow:0 0 10px var(--g)}
+.stmeta{min-width:0;flex:1}.stmeta strong{display:block;font-size:11px;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stmeta small{display:block;color:#8ea9c7;font-size:8px;letter-spacing:.13em;margin-top:1px}
+.stgo{font-size:12px;color:#8ea9c7;flex:none}
+.stui{overflow:auto;max-height:min(430px,56vh);border:1px solid color-mix(in srgb,var(--c,#38dfff) 55%,#315878);border-radius:12px;padding:10px 12px;background:linear-gradient(160deg,color-mix(in srgb,var(--c,#38dfff) 10%,#081426),#081426 55%);min-width:0}
+.sthead{display:flex;gap:10px;align-items:center;padding:2px 2px 8px;margin-bottom:6px;border-bottom:1px solid color-mix(in srgb,var(--c,#38dfff) 40%,transparent)}
+.stheadorb{width:40px;height:40px;border-radius:50%;flex:none}
+.stheadtxt{min-width:0;flex:1}
+.stheadeyebrow{font-size:8px;letter-spacing:.26em;color:#9bb6cf}
+.stheadname{font-size:19px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;line-height:1.1;text-shadow:0 0 16px var(--g,#38dfff)}
+.stheadmeta{font-size:9px;letter-spacing:.12em;color:#b9cde1;margin-top:2px}
+.stprog{height:5px;border-radius:4px;background:rgba(255,255,255,.09);margin-top:5px;overflow:hidden}
+.stprog i{display:block;height:100%;border-radius:4px;box-shadow:0 0 10px var(--g,#38dfff)}
+.sttierlabel{font-size:8px;font-weight:900;letter-spacing:.24em;color:#8ea9c7;text-align:center;margin:8px 0 3px}
+.sttierlabel span{padding:0 8px;background:#081426;position:relative}
+#skilltrees .treetier{display:flex;justify-content:center;gap:8px;margin:2px 0 4px}
+#skilltrees .treenode{flex:1;max-width:230px;text-align:center;padding:8px 8px 7px;border-radius:9px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.03)}
+#skilltrees .treenode b{font-size:11px;color:#eaf8ff}
+#skilltrees .treenode small{font-size:9px;color:#9bb6cf;min-height:24px}
+#skilltrees .treenode.open{border-color:#55ffe0;background:rgba(85,255,224,.06)}
+#skilltrees .treenode.bought{border-color:#5eff9b;background:rgba(94,255,155,.08)}
+#skilltrees .treenode.locked{opacity:.55}
+.treetier.branches{gap:6px!important}
+.treetier.branches .treenode{padding:7px 5px 6px!important}
+.treetier.branches .treenode b{font-size:10px}
+.treetier.branches .treenode small{font-size:8px!important;line-height:1.3;min-height:40px}
+#skilltrees .treebuy{padding:4px 10px;font-size:9px}
+.stlocked{display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 12px;margin:10px 0;border:1px dashed #45617d;border-radius:10px;background:rgba(255,255,255,.02);text-align:center}
+.stlocked b{font-size:13px;letter-spacing:.1em;color:#eaf8ff}.stlocked small{font-size:10px;color:#8ea9c7;letter-spacing:.06em}
+.stgopull{width:auto!important;margin:4px 0 0!important;padding:8px 18px!important;font-size:10px!important;border-color:#b59cff88!important;color:#e6dcff!important;background:linear-gradient(90deg,#2a1c4d,#1a1235)!important}
+#skilltrees .resettree{display:block;margin:10px auto 2px;border-color:#ff8fa688;color:#ffc2cc;background:rgba(60,10,24,.6)}
+.skinsel-actions{display:flex;gap:8px;align-items:stretch}
+.skinsel-actions .btn{margin:0;flex:1}
+.skinsel-actions .skilltrees-open{border-color:#b59cff88;color:#e6dcff;background:linear-gradient(90deg,#2a1c4d,#1a1235)}
+html.touch .stcol,html.touch .stui{max-height:340px}
+html[data-gfx=low] .storb,html[data-gfx=low] .stheadorb{box-shadow:none}
+@media(max-width:760px){.stwrap{grid-template-columns:1fr}.stcol{flex-direction:row;overflow-x:auto;max-height:none}.stcard{flex:none;min-width:150px}.stgroup{display:none}}

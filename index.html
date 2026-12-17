@@ -70,7 +70,7 @@
  <div class="stagegrid" id="stageGrid"></div><div class="stageinfo" id="stageInfo">Select an unlocked stage to begin.</div>
  <button class="btn secondary" id="stageBack">↩ &nbsp; Back</button></div>
 </div>
-<div class="overlay" id="weapons" style="display:none"><div class="panel"><div class="eyebrow">/// loadout configuration</div><h1>WEAPONS</h1><div class="coinline" id="weaponCoins">◈ 0 COINS</div><div class="selwrap"><div class="selcol" id="wpList"></div><div class="selinfo wpinfo"><div class="wpleft"><canvas id="wpPrev" width="240" height="240"></canvas><div class="spname" id="wpName"></div><div class="sprar" id="wpRar"></div><button class="btn" id="wpEquip">EQUIP</button></div><div class="wpright"><div class="spbox pas"><div class="sptag">STATS</div><div id="wpStats"></div></div><div class="spbox act"><div class="sptag">MOVES</div><div id="wpMoves"></div></div></div></div></div><button class="btn secondary" id="weaponsBack">↩ &nbsp; Back</button></div></div>
+<div class="overlay" id="weapons" style="display:none"><div class="panel"><div class="eyebrow">/// loadout configuration</div><h1>WEAPONS</h1><div class="coinline" id="weaponCoins">◈ 0 COINS</div><div class="selwrap"><div class="selcol" id="wpList"></div><div class="selinfo wpinfo"><div class="wpleft"><canvas id="wpPrev" width="240" height="240"></canvas><div class="spname" id="wpName"></div><div class="sprar" id="wpRar"></div><button class="btn" id="wpEquip">EQUIP</button></div><div class="wpright"><div class="spbox wplv"><div class="sptag">WEAPON LEVEL</div><div id="wpLevel"></div></div><div class="spbox pas"><div class="sptag">STATS</div><div id="wpStats"></div></div><div class="spbox act"><div class="sptag">MOVES</div><div id="wpMoves"></div></div></div></div></div><button class="btn secondary" id="weaponsBack">↩ &nbsp; Back</button></div></div>
 <div class="overlay" id="razorPick" style="display:none"><div class="panel" style="max-width:760px"><div class="eyebrow">/// mono razors</div><h1>CHOOSE YOUR BLADES</h1><div class="sub" id="razorPickSub">Select a Mono Razors variant.</div>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0;text-align:left">
  <button class="btn" id="razorNormalBtn" style="margin:0;padding:18px;border-color:#38dfff88;background:linear-gradient(145deg,#0b3142,#10213a)"><div style="font-size:18px;letter-spacing:.12em">NORMAL</div><div style="font-size:11px;opacity:.8;margin-top:6px;letter-spacing:.08em">CLASSIC MONO RAZORS</div><div id="razorNormalDesc" style="font-size:11px;line-height:1.5;margin-top:10px;font-weight:600;opacity:.9;letter-spacing:.03em;text-transform:none"></div></button>
@@ -100,14 +100,25 @@
    <div class="selinfo">
     <canvas id="skinPrev" width="240" height="240"></canvas>
     <div class="spname" id="spName"></div><div class="sprar" id="spRarity"></div>
-    <div class="coinline shards" id="skinShards">✦ 0 COSMIC SHARDS</div><button class="btn" id="spEquip">EQUIP</button>
+    <button class="btn" id="spEquip">EQUIP</button>
     <div class="spbox pas"><div class="sptag">PASSIVE</div><div id="spPassive"></div></div>
     <div class="spbox act"><div class="sptag" id="spActiveTag">ACTIVE</div><div id="spActive"></div></div>
     <div class="spbox kat" id="spKatBox"><div class="sptag">KATANA SKILL</div><div id="spKat"></div></div>
-     <div class="spbox skintree"><div class="sptag">UPGRADE PATH · SKILL TREE</div><div id="skinTree"></div></div>
    </div>
   </div>
-  <button class="btn secondary" id="skinselBack">↩ &nbsp; Back</button></div>
+  <div class="skinsel-actions"><button class="btn skilltrees-open" id="skinselTreesBtn" type="button">✦ &nbsp; Skill Trees</button><button class="btn secondary" id="skinselBack">↩ &nbsp; Back</button></div></div>
+</div>
+<div class="overlay" id="skilltrees" style="display:none">
+ <div class="panel">
+  <div class="eyebrow">/// core awakening</div><h1>SKILL TREES</h1>
+  <div class="sub" id="stSub">Every character has its own individual skill tree. Pick a character to open theirs.</div>
+  <div class="coinline shards" id="stShards">✦ 0 COSMIC SHARDS</div>
+  <div class="stwrap">
+   <div class="stcol" id="stList"></div>
+   <div class="stui" id="stPanel"></div>
+  </div>
+  <button class="btn secondary" id="skilltreesBack">↩ &nbsp; Back</button>
+ </div>
 </div>
 <div class="overlay" id="rates" style="display:none">
  <div class="panel"><div class="eyebrow">/// drop probability</div><h1>GACHA RATES</h1><div class="sub">COMMON TO MYTHIC</div><div class="ratelist" id="rateList"></div><div class="stageinfo">Guaranteed Legendary by the 50th pull without one.<br>Guaranteed Mythic by the 100th pull without one.<br>Guaranteed Secret by the 300th pull without one.</div><button class="btn secondary" id="ratesBack">↩ &nbsp; Back</button></div>
