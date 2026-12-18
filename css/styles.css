@@ -176,6 +176,7 @@ html.touch #skins .skinlist{max-height:210px}html.touch .ratelist{max-height:310
 .selcard strong{display:block;font-size:12px;letter-spacing:.06em}.selcard small{display:block;color:#8ea9c7;font-size:9px;letter-spacing:.14em;margin-top:2px}
 .selcard.on{border-color:var(--c);background:#0e2440;box-shadow:0 0 12px var(--c)}.selcard:hover{background:#0e2440}
 .orb{width:28px;height:28px;border-radius:50%;flex:none}
+.wicon{width:68px;height:40px;flex:none;display:block;border-radius:6px;background:radial-gradient(circle at 50% 50%,rgba(110,180,255,.10),transparent 72%)}
 .selinfo{display:flex;flex-direction:column;align-items:center;gap:6px;border:1px solid #315878;border-radius:12px;padding:10px;background:#081426;overflow:auto;max-height:min(380px,54vh)}
 #skinPrev{width:128px;height:128px;flex:none;background:transparent}
 .spname{font-size:18px;font-weight:900;letter-spacing:.1em;text-transform:uppercase}.sprar{font-size:9px;letter-spacing:.18em;color:#8ea9c7;text-align:center}
