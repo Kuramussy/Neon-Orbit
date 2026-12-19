@@ -142,7 +142,7 @@ function setMusic(track){initAudio();if(!audioCtx)return;if(musicTrack===track&&
 function stopMusic(){if(musicTimer)clearInterval(musicTimer);musicTimer=null;stopEclipseAudio();stopInsectFrostAudio();stopInsectThemeAudio();stopBerserkerAudio();stopRequiemAudio();stopChronoTimeAudio();stopMonarchAudio();musicTrack='off'}
 function applyMusicSettings(){if(musicMaster)musicMaster.gain.setTargetAtTime((musicMuted?0:musicVolume/100)*1.0,audioCtx.currentTime,.04);if(_insectFrostAudio){try{_insectFrostAudio.volume=insectFrostVolume()}catch(e){}}if(_insectThemeAudio){try{_insectThemeAudio.volume=insectThemeVolume()}catch(e){}}if(_berserkerAudio){try{_berserkerAudio.volume=berserkerVolume()}catch(e){}}if(_requiemAudio){try{_requiemAudio.volume=requiemVolume()}catch(e){}}if(_chronoTimeAudio){try{_chronoTimeAudio.volume=chronoTimeVolume()}catch(e){}}if(_monarchAudio){try{_monarchAudio.volume=monarchVolume()}catch(e){}}}
 
-let touchMove=null;
+let touchMove=null,mouseHeld=false,mouseAim={x:0,y:0,active:false};
 let state='menu',last=0,keys={},particles=[],texts=[],rings=[],stars=[],skinImpacts=[],weaponFlashes=[];
 const LAST_STAGE=40,CHAPTER3={
  21:{name:'RIFT BREACH',reward:60,types:['gunner','gunner','swordman']},
@@ -566,22 +566,51 @@ function drawWalls(){if(!walls.length||state==='menu'||state==='stages')return;c
 const blue={x:350,y:360,vx:0,vy:0,r:27,hp:100,max:100,color:'#42ddff',glow:'#00cfff',dash:0,dashCd:0,dashDir:{x:1,y:0},hitFlash:0,trail:[],dashTrail:[]};
 const makeEnemy=(x,y,hp,speed,aggressive,skill)=>({x,y,vx:0,vy:0,r:27,hp,max:hp,color:'#ff4d75',glow:'#ff174f',dash:0,dashCd:0,dashDir:{x:-1,y:0},hitFlash:0,trail:[],dashTrail:[],isEnemy:true,speed,aggressive,skill,frozen:0});
 let red=makeEnemy(930,360,50,3.5,false,false);red.max=50;
+// Infinite Front roster: the enemy index joins as waves climb, with tuned stats.
+function infPickSpec(wave,used){
+ used=used||{};
+ const pool=[
+  {type:null,min:1,w:5,max:99,config:{hp:50,speed:3.5,aggressive:false,skill:false}},
+  {type:null,min:4,w:2,max:99,config:{hp:50,speed:5.6,aggressive:true,skill:false}},
+  {type:null,min:8,w:1.4,max:99,config:{hp:50,speed:5.6,aggressive:true,skill:true}},
+  {type:'gunner',min:1,w:3,max:99},
+  {type:'swordman',min:1,w:3,max:99},
+  {type:'sniper',min:3,w:2,max:2},
+  {type:'detonator',min:4,w:1.2,max:1},
+  {type:'lurker',min:6,w:1.6,max:2},
+  {type:'skirmisher',min:6,w:1.6,max:2},
+  {type:'thornsplitter',min:8,w:1.2,max:1},
+  {type:'hooker',min:8,w:1,max:1},
+  {type:'demon',min:10,w:1.2,max:1},
+  {type:'minibrute',min:11,w:.9,max:1,config:{...FOES.minibrute,hp:190}},
+  {type:'mossy',min:12,w:.7,max:1,config:{...FOES.mossy,hp:160}},
+  {type:'lowerdemon',min:14,w:.8,max:1,config:{...FOES.lowerdemon,hp:220}},
+  {type:'frozenlotus',min:17,w:.45,max:1,config:{...FOES.frozenlotus,hp:260}}
+ ];
+ let avail=pool.filter(o=>wave>=o.min&&(used[o.type||'red']||0)<o.max);
+ if(!avail.length)avail=pool.filter(o=>o.min<=1);
+ let roll=Math.random()*avail.reduce((a,o)=>a+o.w,0),pick=avail[avail.length-1];
+ for(let o of avail){if(roll<o.w){pick=o;break}roll-=o.w}
+ let key=pick.type||'red';used[key]=(used[key]||0)+1;
+ return {type:pick.type,config:pick.config};
+}
 function spawnInfiniteWave(){
   let count=Math.min(infiniteWave,8),infiniteTypes=null;
   if(infiniteWave%10===0){let n=infiniteWave%20===0?2:1;count=n;infiniteTypes=Array.from({length:n},()=>({type:'master',config:FOES.master}))}
-  else {infiniteTypes=[];for(let i=0;i<count;i++){let pick=1+Math.floor(Math.random()*9),pool={1:{hp:50,speed:3.5,aggressive:false,skill:false},2:{hp:50,speed:3.5,aggressive:false,skill:false},3:{hp:50,speed:3.5,aggressive:false,skill:false},4:{hp:50,speed:5.6,aggressive:true,skill:false},5:{hp:50,speed:5.6,aggressive:true,skill:true},6:{type:'gunner',config:FOES.gunner},7:{type:'swordman',config:FOES.swordman},8:{type:'gunner',config:FOES.gunner},9:{type:'swordman',config:FOES.swordman}};infiniteTypes.push(pool[pick])}
+  else {infiniteTypes=[];let used={};for(let i=0;i<count;i++)infiniteTypes.push(infPickSpec(infiniteWave,used))
   }
   if(infiniteWave%5===0&&infiniteTypes.length)infiniteTypes[Math.floor(Math.random()*infiniteTypes.length)]={type:'brute',config:FOES.brute};
   let spawned=Array.from({length:count},(_,i)=>{
    let spec=infiniteTypes[i];
    let type=spec?.type||null;
-   let c=type?FOES[type]:(spec?.config||{hp:50,speed:3.5,aggressive:false,skill:false});
+   let c=spec?.config||(type?FOES[type]:{hp:50,speed:3.5,aggressive:false,skill:false});
    let x=type==='master'?(infiniteWave%20===0?W-320:W-260):spawnPos(i,count).x;
    let y=type==='master'?(infiniteWave%20===0?H/2+(i===0?-150:150):H/2):spawnPos(i,count).y;
    let hp=Math.round((c.hp||50)*hpScale());
    let e=makeEnemy(x,y,hp,c.speed??5.2,c.aggressive??true,c.skill??false);
    e.max=hp;
    if(type){Object.assign(e,{type,attack:null,attackCd:(FOES[type]?.firstAttack??1.5)+i*.5,specialCd:(FOES[type]?.firstSkill??5)+i*1.7,aim:Math.PI,swing:0,side:i%2?-1:1,rushCd:FOES[type]?.firstRush||0,rushGrace:0}); if(c.r){e.r=c.r;e.heavy=!!(FOES[type]&&FOES[type].r)||c.r>=50}if(c.hitShields!==undefined)e.hitShields=c.hitShields}
+   if(type==='minibrute'){e.type='brute';e.mini=true}
    e.aiStyle=i%3===0?'direct':i%3===1?'predict':'flank';e.flankSide=i%2===0?1:-1;return e;
   });
   enemies.push(...spawned);
@@ -608,14 +637,14 @@ let reset=()=>{const S=infKeepSnap();let keep=gameMode==='infinite'&&infiniteWav
  let infiniteTypes=null;
  if(gameMode==='infinite'){
   if(infiniteWave%10===0){let n=infiniteWave%20===0?2:1;cfg={count:n};infiniteTypes=Array.from({length:n},()=>({type:'master',config:FOES.master}))}
-  else {cfg={count:Math.min(infiniteWave,8)};infiniteTypes=[];for(let i=0;i<cfg.count;i++){let pick=1+Math.floor(Math.random()*9),pool={1:{hp:50,speed:3.5,aggressive:false,skill:false},2:{hp:50,speed:3.5,aggressive:false,skill:false},3:{hp:50,speed:3.5,aggressive:false,skill:false},4:{hp:50,speed:5.6,aggressive:true,skill:false},5:{hp:50,speed:5.6,aggressive:true,skill:true},6:{type:'gunner'},7:{type:'swordman'},8:{type:Math.random()<.5?'gunner':'swordman'},9:{type:'gunner'}};infiniteTypes.push({type:pool[pick].type||null,config:pool[pick]});}}
+  else {cfg={count:Math.min(infiniteWave,8)};infiniteTypes=[];let used={};for(let i=0;i<cfg.count;i++)infiniteTypes.push(infPickSpec(infiniteWave,used));}
  }
  if(infiniteWave%5===0&&infiniteTypes.length)infiniteTypes[Math.floor(Math.random()*infiniteTypes.length)]={type:'brute',config:FOES.brute};
   let _keepAllies=(gameMode==='infinite'&&infiniteWave>1)?enemies.filter(e=>e&&e.shadowAlly&&e.hp>0):[];
  enemies=Array.from({length:cfg.count},(_,i)=>{
  let spec=gameMode==='infinite'?infiniteTypes[i]:null;
  let type=gameMode==='infinite'?(spec?.type||null):cfg.types?.[i];
- let c=type?FOES[type]:(spec?.config||cfg);
+ let c=spec?.config||(type?FOES[type]:cfg);
  if(stage===101)c={...FOES.minibrute,hp:400,speed:2.6};
  if(isWaveTrial(stage)&&type==='swordman')c={...FOES.swordman,hp:150};
  if(isWaveTrial(stage)&&type==='gunner')c={...FOES.gunner,hp:100};
@@ -642,7 +671,7 @@ let reset=()=>{const S=infKeepSnap();let keep=gameMode==='infinite'&&infiniteWav
 function unlockEverything(){
  unlockedStage=LAST_STAGE;localStorage.setItem('neonOrbitUnlocked',String(LAST_STAGE));ch1Clear=true;localStorage.setItem('neonOrbitCh1Clear','1');localStorage.setItem('neonOrbitClr20','1');
  piUnlocked=true;localStorage.setItem('neonOrbitPIUnlocked','1');
- coins=999999;ownedWeapons=['basic','saber','laser','trap','disc','hammer','sunaxe','katana','insectkatana','razor','needle','coil','seeker','rail'];equippedWeapon='basic';
+ coins=999999;ownedWeapons=['basic','saber','laser','trap','disc','hammer','sunaxe','katana','insectkatana','razor','needle','coil','seeker','rail','eclipse'];equippedWeapon='basic';
  ownedSkins=[...new Set([...ownedSkins,...Object.keys(skinData)])];equippedSkin='chrono';
  for(let k of SHARD_RARITIES)shards[k]=Math.max(shards[k]||0,100);saveShards();
  saveEconomy();saveSkins();renderStages();renderSkins();renderWeapons();
@@ -681,7 +710,7 @@ function submitDeveloperCode(){
 // Erases all progress and settings. Gacha skins (and the equipped one) are kept.
 function resetProgress(){
  for(let k of ['Ch1Clear','Unlocked','Coins','Weapons','WeaponLevels','Equipped','LegendaryPity','MythicPity','SecretPity','PullCount','Shards','SkinUpgrades','SkinUpgradeCosts','MusicVolume','MusicMuted','Quests','QuestClaims','Purchases','PIUnlocked'])localStorage.removeItem('neonOrbit'+k);
- for(let i=1;i<=LAST_STAGE;i++)localStorage.removeItem('neonOrbitClr'+i);localStorage.removeItem('neonOrbitClr101');localStorage.removeItem('neonOrbitClr102');localStorage.removeItem('neonOrbitClr103');
+ for(let i=1;i<=LAST_STAGE;i++)localStorage.removeItem('neonOrbitClr'+i);localStorage.removeItem('neonOrbitClr101');localStorage.removeItem('neonOrbitClr102');localStorage.removeItem('neonOrbitClr103');localStorage.removeItem('neonOrbitInf20');localStorage.removeItem('neonOrbitEclMig');
  stage=1;unlockedStage=1;ch1Clear=false;coins=0;ownedWeapons=['basic'];equippedWeapon='basic';weaponLevels={};legendaryPity=0;mythicPity=0;secretPity=0;skinPullCount=0;piUnlocked=false;shards={Common:0,Rare:0,Epic:0,Legendary:0,Mythic:0,Exclusive:0,Secret:0};skinUpgrades={};skinUpgradeCosts={};
  musicVolume=80;musicMuted=false;sfxVolume=80;sfxMuted=false;fx=defaultFx();applyQuality();fpsSetting=60;localStorage.setItem('neonOrbitFX',fx);localStorage.setItem('neonOrbitFPS','60');$('fx').value=fx;$('fps').value='60';$('musicVolume').value=musicVolume;$('musicMute').checked=musicMuted;$('sfxVolume').value=sfxVolume;$('sfxMute').checked=sfxMuted;applyMusicSettings();applySfxSettings();
  $('skinResult').textContent='Every skin has its own colors, aura and combat effects. Duplicate refunds depend on rarity.';
@@ -752,7 +781,7 @@ function spawnTrial2WaveNow(stageFor){ const _twStage = (stageFor===TRIAL3_STAGE
  if(_twStage===TRIAL3_STAGE&&_waveNum===3&&equippedSkin==='insecthashira'&&equippedWeapon==='insectkatana')setMusic('insectFrost');
  else if(musicTrack==='insectFrost')setMusic('battle');
 }
-function clearTransientState(){trial2DmgBonus=0;trial2SpeedBonus=0;trial2GuardBonus=0;trial2CardPending=false;trial2Cards=[];trial2CardTimer=0;if(typeof hideTrial2Cards==='function')hideTrial2Cards();shadowSystemOpen=false;shadowSystemCd=0;if(typeof hideShadowSystem==='function')hideShadowSystem();discs=[];smashes=[];sunSlams=[];hCharge=0;hCharging=false;hRamp=null;hSwing=0;hFull=false;axeCharging=false;axeCharge=0;axeFull=false;axeMid=false;axeAmb=0;ks=null;kInv=0;kMv=null;kWaves=[];kTr=[];kArcs=[];kBolts=[];kIl=[];kLn=[];kEx=[];kGh=[];kPetals=[];kFlash=0;kDark=0;katanaNoCdUses=0;bWaves=[];sBeams=[];healFx=[];hitStop=0;pFlash=0;kbs=[];guardT=0;guardCd=0;perfectWindow=0;combo=0;comboT=0;odT=0;wFire=0;wSkill=0;wAim=0;razorDash=null;razorCut=null;razorPending=null;razorParryCd=0;projectionFrameCd=0;projectionRush=null;rushTrail=[];acceleration=null;accelInvuln=0;frameEscape=null;frameEscapeCd=0;frameEscapeGrace=0;selfProjectionStacks=0;selfProjectionTimer=5;selfProjectionFrameTimer=1;selfProjectionFrames=[];frameShatters=[];playerFreeze=0;frozenPetals.length=0;lotusScreenT=0;iceLotus.length=0;iceShards.length=0;blue.lotusSlowStacks=0;}
+function clearTransientState(){trial2DmgBonus=0;trial2SpeedBonus=0;trial2GuardBonus=0;trial2CardPending=false;trial2Cards=[];trial2CardTimer=0;if(typeof hideTrial2Cards==='function')hideTrial2Cards();shadowSystemOpen=false;shadowSystemCd=0;if(typeof hideShadowSystem==='function')hideShadowSystem();discs=[];smashes=[];sunSlams=[];hCharge=0;hCharging=false;hRamp=null;hSwing=0;hFull=false;axeCharging=false;axeCharge=0;axeFull=false;axeMid=false;axeAmb=0;ks=null;kInv=0;kMv=null;kWaves=[];kTr=[];kArcs=[];kBolts=[];kIl=[];kLn=[];kEx=[];kGh=[];kPetals=[];kFlash=0;kDark=0;katanaNoCdUses=0;bWaves=[];sBeams=[];healFx=[];hitStop=0;pFlash=0;kbs=[];guardT=0;guardCd=0;perfectWindow=0;combo=0;comboT=0;odT=0;wFire=0;wSkill=0;wAim=0;razorDash=null;razorCut=null;razorPending=null;razorParryCd=0;projectionFrameCd=0;projectionRush=null;rushTrail=[];acceleration=null;accelInvuln=0;frameEscape=null;frameEscapeCd=0;frameEscapeGrace=0;selfProjectionStacks=0;selfProjectionTimer=5;selfProjectionFrameTimer=1;selfProjectionFrames=[];frameShatters=[];playerFreeze=0;frozenPetals.length=0;lotusScreenT=0;iceLotus.length=0;iceShards.length=0;blue.lotusSlowStacks=0;if(typeof eclReset==='function')eclReset();}
 function openStages(){chapter=1;show('stages');renderStages()}
 const CHAPTER1={1:{name:'FIRST CONTACT',desc:'1× RED',reward:8},2:{name:'TWIN SPARK',desc:'2× RED',reward:8},3:{name:'TRIPLE THREAT',desc:'3× RED',reward:8},4:{name:'THE HUNTER',desc:'1× RED · AGGRESSIVE',reward:12},5:{name:'AGGRESSOR',desc:'1× RED · AGGRESSIVE + SKILL',reward:12},6:{name:'FIRST SHOT',desc:'1× GUNNER',reward:16},7:{name:'FIRST BLADE',desc:'1× SWORDMAN',reward:16},8:{name:'DUET',desc:'1× GUNNER + 1× SWORDMAN',reward:20},9:{name:'FIRING LINE',desc:'3× GUNNER',reward:24}};
 function renderStages(){let grid=$('stageGrid'),two=chapter===2,three=chapter===3,four=chapter===4;grid.innerHTML='';
@@ -777,7 +806,8 @@ const weaponData={
  needle:{name:'Needle',type:'Melee',kind:'Thread',attack:'Needle Thrust',damage:'20 + bleed',cooldown:'2s',range:'Nearby',primary:'Needle Thrust · fling a string at the nearest enemy in range and dash through it for 20 damage. Marks it Threaded for 10s: 30% slow, can’t heal, and bleeds for 3 damage/s over 5s. Hold J while any enemy is Threaded to unleash Rapid Thrusts (10s cooldown): lock the nearest Threaded enemy and dash through it 6 times for 10 damage per pass. With 3+ enemies Threaded, gain Threaded Surge: 100% crit rate, +150% crit damage and 50% damage reduction for 20s (20s cooldown).',skill:'Binded Thread (K) · 18s cooldown: bind up to 3 enemies (80% slow for 1s), dash through all of them for 35 damage and a 5s stun, then 2s later pull them into a knot for 25 AOE damage.',cost:700},
   coil:{name:'Arc Coil',type:'Range',kind:'Coil',attack:'Chain Zap',damage:'14 + 8×2 arcs',cooldown:'2s',range:'Mid–Long (520px)',primary:'Chain Zap · bolt the nearest enemy for 14 damage, then arc to up to 2 more within 180px for 8 each. Hit enemies become Charged for 6s; Charged enemies take +15% Arc Coil damage and spark each other for 1 damage/s. 3+ Charged grant Circuit Surge (12s): arcs jump +1 target and deal +50% arc damage.',skill:'Storm Cell (K) · 18s cooldown',cost:700},
   seeker:{name:'Starfall Seeker',type:'Range',kind:'Seeking',attack:'Seeker Bolt',damage:'12 + marks',cooldown:'2s',range:'Long (560px)',primary:'Seeker Bolt · a slow homing star deals 12 damage and plants a Target mark for 8s (up to 3 marks: +8% damage taken from all sources per mark). 3+ marked enemies grant Full Lock (5s): bolts fire two at a time.',skill:'Salvo (K) · 18s cooldown',cost:700},
-  rail:{name:'Railspike',type:'Range',kind:'Rail',attack:'Rail Shot',damage:'15–45 piercing',cooldown:'2.5s',range:'Line (piercing)',primary:'Hold J to charge up to 1.2s, release to fire a piercing rail beam: 15–45 damage plus a burning line (6 damage/s for 1s). 3+ enemies pierced by one shot triggers Mag Break: refunds 1s CD and releases a 10-damage shockwave.',skill:'Overcharge (K) · 18s cooldown',cost:700}
+  rail:{name:'Railspike',type:'Range',kind:'Rail',attack:'Rail Shot',damage:'15–45 piercing',cooldown:'2.5s',range:'Line (piercing)',primary:'Hold J to charge up to 1.2s, release to fire a piercing rail beam: 15–45 damage plus a burning line (6 damage/s for 1s). 3+ enemies pierced by one shot triggers Mag Break: refunds 1s CD and releases a 10-damage shockwave.',skill:'Overcharge (K) · 18s cooldown',cost:700},
+ eclipse:{name:'Eclipse Pendulum',type:'Melee',kind:'Pendulum',attack:'Eclipse Arc',damage:'12-24 + Tension',cooldown:'1s slash · 10s spin',range:'Arc 106px · Orbit 106px · Tether 320px',primary:'Eclipse Arc (J): tap J (1s cooldown) to sweep the crescent blade 120° around you, hitting every enemy passed. Tip hits deal +50% damage, base hits -25%, and hits build Tension (0-5), which decays while idle. Hold J to enter Eclipse Orbit: the crescent blade spins and accelerates around you, reflects enemy projectiles that enter the orbit, every enemy in the orbit band takes 5 damage per second, and you move 60% slower. If you keep holding, the arc spins as usual for as long as you hold. Release J after holding for 1.5s to auto-lock the nearest enemy and spin-dash through it while spinning (invincible during the dash, slower dash speed); enemies swept by the spin-dash take 10 damage and are staggered. If no enemy is in range, releasing just ends the spin. 10s cooldown starts when the spin ends. Passive - Eclipse Brand: tip hits brand enemies for 4s; branded foes take +15% damage from Arc Slash, Tether Shear and Reels, and brands detonate on death or a following Arc Slash / Reel hit, dealing AOE damage, passing to the nearest enemy and granting +1 Tension. Killing a branded enemy with a tip hit releases a piercing Crescent Wave (180px, 12 damage).',skill:'Pendulum Anchor (K) · 18s cooldown (starts on release): throw the blade up to 320px, embed it and tether yourself to it. A/D orbits the anchor, W/S changes tether length. Tether Shear ticks damage and stagger enemies along the line. Press K during a glint (0.2s flash every 0.9s) for Eclipse Reel: double damage, wider cleave, no Tension loss. A missed glint or the 5s auto-release is a plain Reel and consumes all Tension. While the anchor is active you are invincible; when the skill ends you are exposed for 10s and take 25% more damage.',cost:1500}
 };
 const RAZOR_SPECS={
  normal:{
@@ -797,6 +827,7 @@ const RAZOR_SPECS={
 };
 ownedWeapons=[...new Set(ownedWeapons.filter(id=>weaponData[id]||id==='katana'||id==='insectkatana'))];if(!ownedWeapons.includes('basic'))ownedWeapons.unshift('basic');if(!weaponData[equippedWeapon]&&equippedWeapon!=='katana'&&equippedWeapon!=='insectkatana')equippedWeapon='basic';
 function saveEconomy(){localStorage.setItem('neonOrbitCoins',String(coins));localStorage.setItem('neonOrbitWeapons',JSON.stringify(ownedWeapons));localStorage.setItem('neonOrbitEquipped',equippedWeapon);localStorage.setItem('neonOrbitRazorVariant',razorVariant);localStorage.setItem('neonOrbitWeaponLevels',JSON.stringify(weaponLevels));updateCoinLabels()}
+if(!localStorage.getItem('neonOrbitEclMig')){localStorage.setItem('neonOrbitEclMig','1');if(localStorage.getItem('neonOrbitClr40')==='1'&&!ownedWeapons.includes('eclipse')){ownedWeapons.push('eclipse');localStorage.setItem('neonOrbitInf20','1');saveEconomy()}}
 // ===== WEAPON LEVELING =====
 // Each weapon levels independently from Lv.1 to Lv.10. Every level above 1 adds +3% damage
 // (Lv.10 = +27%), applied to all outgoing damage while that weapon is equipped.
@@ -810,11 +841,14 @@ function katanaUnlocked(){return !!(ch1Clear||unlockedStage>=11)}
 function razorUnlocked(){return localStorage.getItem('neonOrbitClr20')==='1'}
 function ch2GatedWeapon(id){return id==='needle'||id==='coil'||id==='seeker'||id==='rail'}
 function ch2WeaponLocked(id){return ch2GatedWeapon(id)&&!ownedWeapons.includes(id)&&!razorUnlocked()}
+// Eclipse Pendulum unlocks by clearing wave 20 in the Infinite Front, then costs 1500 coins in the weapon shop.
+function eclipseUnlocked(){return ownedWeapons.includes('eclipse')||localStorage.getItem('neonOrbitInf20')==='1'}
+function eclipseLocked(){return !eclipseUnlocked()}
 function updateCoinLabels(){for(let id of ['menuCoins','weaponCoins','coinHud'])if($(id))$(id).textContent='◈ '+coins+' COINS'}
 function openWeapons(){renderWeapons();show('weapons')}
 function renderWeapons(){updateCoinLabels()}
 function nearestEnemy(){let alive=enemies.filter(e=>e.hp>0&&!e.shadowAlly);if(!alive.length)return null;return alive.reduce((a,b)=>Math.hypot(a.x-blue.x,a.y-blue.y)<Math.hypot(b.x-blue.x,b.y-blue.y)?a:b)}
-function aimDirection(target=nearestEnemy()){let dx=0,dy=0;if(target){dx=target.x-blue.x;dy=target.y-blue.y}else{dx=(keys['ArrowRight']||keys.d?1:0)-(keys['ArrowLeft']||keys.a?1:0);dy=(keys['ArrowDown']||keys.s?1:0)-(keys['ArrowUp']||keys.w?1:0);if(!dx&&!dy){dx=blue.vx;dy=blue.vy}if(Math.hypot(dx,dy)<.5){dx=1;dy=0}}let d=Math.hypot(dx,dy)||1;return{x:dx/d,y:dy/d}}
+function aimDirection(target=nearestEnemy()){if(mouseAim.active){let mdx=mouseAim.x-blue.x,mdy=mouseAim.y-blue.y,md=Math.hypot(mdx,mdy);if(md>8)return{x:mdx/md,y:mdy/md}}let dx=0,dy=0;if(target){dx=target.x-blue.x;dy=target.y-blue.y}else{dx=(keys['ArrowRight']||keys.d?1:0)-(keys['ArrowLeft']||keys.a?1:0);dy=(keys['ArrowDown']||keys.s?1:0)-(keys['ArrowUp']||keys.w?1:0);if(!dx&&!dy){dx=blue.vx;dy=blue.vy}if(Math.hypot(dx,dy)<.5){dx=1;dy=0}}let d=Math.hypot(dx,dy)||1;return{x:dx/d,y:dy/d}}
 function firePrimary(){if(masterIntroActive()||heartIntroActive()||state!=='playing'||equippedWeapon==='basic'||weaponCd>0)return;
  if(equippedWeapon==='trap'){if(traps.length>=5){toast('MAXIMUM 5 TRAPS');return}traps.push({x:blue.x,y:blue.y,vx:0,vy:0,life:Infinity,homing:homingActive>0,target:homingTarget});weaponCd=2;let sk=currentSkin();ring(blue.x,blue.y,sk.glow,48,skinRingStyle());burst(blue.x,blue.y,sk.color,10,3,skinShape());return}
  weaponCd=2;
@@ -1218,7 +1252,7 @@ if(target.isEnemy){questEvent('damage',Math.min(amount,hadHp));if(hadHp>0&&targe
  else if(target===blue&&target.hp<=0){infiniteIntermission=0;trial2Intermission=0;trial2CardPending=false;trial2Cards=[];trial2CardTimer=0;hideTrial2Cards();hideWaveTimer();shadowSystemOpen=false;if(typeof hideShadowSystem==='function')hideShadowSystem();graveDomain=null;graveNotes=[];state='over';stopMusic();$('hud').style.display='none';$('resultTitle').textContent='DEFEAT';$('resultTitle').style.color='#ff6484';$('resultSub').textContent=gameMode==='infinite'?'YOUR CORE HAS BEEN DEACTIVATED IN THE ENDLESS FRONT':'YOUR CORE HAS BEEN DEACTIVATED';$('infStats').style.display=gameMode==='infinite'?'block':'none';if(gameMode==='infinite'){$('infWaves').textContent=infStats.waves;$('infCoins').textContent='◈ '+infStats.coins;$('infKills').textContent=infStats.kills;infiniteWave=1;infiniteIntermission=0}$('againBtn').style.display='block';$('resultMenuBtn').style.display='block';$('againBtn').textContent='☰  STAGE SELECT';show('result')}
  else if(stage!==0&&target.isEnemy&&(_voidScan||enemies).every(e=>e.hp<=0||e.shadowAlly)&&!victoryPaid&&!(isWaveTrial(stage)&& (trialWaves(stage)[(trialWave(stage)||1)-1]||[]).length===0 )){
    if(isWaveTrial(stage)&&trialWave(stage)<trialWaves(stage).length){const clearedWave=trialWave(stage);setTrialWave(stage,clearedWave+1);enemyShots=[];enemySlashes=[];shots=[];storms=[];slashes=[];slashWaves=[];beams=[];traps=[];blackholes=[];toxicClouds=[];flameTrails=[];infernoTrailActive=false;novaBalls=[];lightningStrikes=[];meteorImpact=null;burning=[];poisoned=[];texts.push({x:W/2,y:H/2-40,text:'WAVE '+clearedWave+' CLEARED',color:'#baf8ff',life:1.6});toast('WAVE '+clearedWave+' CLEARED');if(stage===TRIAL2_STAGE||stage===TRIAL3_STAGE){trial2Intermission=0;showTrial2Cards();}else{trial2Intermission=0;spawnTrial2WaveNow(stage);}updateHud();return}
-   victoryPaid=true;$('infStats').style.display='none';let reward=gameMode==='infinite'?(infiniteWave%10===0?80:12):(   stage===101?100:stage===102?150:stage===103?2000:stage===10?75:CHAPTER4[stage]?.reward||CHAPTER3[stage]?.reward||CHAPTER2[stage]?.reward||CHAPTER1[stage]?.reward||15);if(gameMode!=='infinite'){let cleared=localStorage.getItem('neonOrbitClr'+stage)==='1';if(stage===101){reward=cleared?500:reward;localStorage.setItem('neonOrbitClr'+stage,'1')}else if(stage===102){reward=cleared?1000:reward;localStorage.setItem('neonOrbitClr'+stage,'1')}else if(stage===103){reward=cleared?1000:2000;localStorage.setItem('neonOrbitClr'+stage,'1')}else if(cleared){reward=Math.ceil(reward/2)}else{localStorage.setItem('neonOrbitClr'+stage,'1')}}coins+=reward;saveEconomy();questEvent('coins',reward);questEvent(gameMode==='infinite'?'wave':'stage',gameMode==='infinite'?infiniteWave:stage);if(gameMode!=='infinite'){state='over';graveDomain=null;graveNotes=[];$('hud').style.display='none';if(musicTrack==='insectFrost'||musicTrack==='insectTheme'||musicTrack==='berserker'||musicTrack==='chronoTime'||musicTrack==='monarch')stopMusic();else if(musicTrack==='requiem')setMusic('battle')}$('resultTitle').textContent='VICTORY';$('resultTitle').style.color='#59eaff';if(gameMode==='infinite'){infStats.waves++;blue.hp=Math.min(blue.max,blue.hp+(infiniteWave%5===0?30:10));infStats.coins+=reward;infiniteIntermission=0;enemyShots=[];enemySlashes=[];shots=[];storms=[];slashes=[];slashWaves=[];beams=[];traps=[];blackholes=[];toxicClouds=[];flameTrails=[];novaBalls=[];lightningStrikes=[];meteorImpact=null;texts.push({x:W/2,y:H/2-40,text:'WAVE '+infiniteWave+' CLEARED',color:'#baf8ff',life:1.6});toast('WAVE '+infiniteWave+' CLEARED');showTrial2Cards();updateHud()}else{if(stage===101)grantPride();else if(stage===102)grantShadow();else if(stage===103){if(!ownedSkins.includes('insecthashira'))grantInsectHashira()}else{unlockedStage=Math.max(unlockedStage,Math.min(LAST_STAGE,stage+1));localStorage.setItem('neonOrbitUnlocked',String(unlockedStage))}let exTrialShards=rollTrialExclusiveShards();if(stage===10){ch1Clear=true;localStorage.setItem('neonOrbitCh1Clear','1')}$('resultSub').textContent=(stage===101?'TRIAL 1 COMPLETE · SKIN UNLOCKED: THE PRIDE':stage===102?'TRIAL 2 COMPLETE · SKIN UNLOCKED: SHADOW MONARCH':stage===103?'TRIAL 3 COMPLETE \u00b7 SKIN UNLOCKED: INSECT HASHIRA':stage===10?'BOSS DEFEATED · CHAPTER 1 CLEARED · CHAPTER 2 AND INFINITE MODE UNLOCKED!':   stage===40?'CHAPTER 4 CLEARED · THE NATURAL HABITATS ARE STABILIZED':stage===30?'CHAPTER 3 CLEARED · THE RIFT IS SEALED · CHAPTER 4 UNLOCKED':stage===20?'CHAPTER 2 CLEARED · CHAPTER 3 UNLOCKED!':stage===LAST_STAGE?'ALL STAGES CLEARED':'STAGE '+stageLabel(stage)+' CLEARED · STAGE '+stageLabel(stage+1)+' UNLOCKED')+' · +'+reward+' COINS';$('againBtn').style.display='block';$('resultMenuBtn').style.display='block';$('againBtn').textContent='☰  STAGE SELECT';show('result')}}}
+   victoryPaid=true;$('infStats').style.display='none';let reward=gameMode==='infinite'?(infiniteWave%10===0?80:12):(   stage===101?100:stage===102?150:stage===103?2000:stage===10?75:CHAPTER4[stage]?.reward||CHAPTER3[stage]?.reward||CHAPTER2[stage]?.reward||CHAPTER1[stage]?.reward||15);if(gameMode!=='infinite'){let cleared=localStorage.getItem('neonOrbitClr'+stage)==='1';if(stage===101){reward=cleared?500:reward;localStorage.setItem('neonOrbitClr'+stage,'1')}else if(stage===102){reward=cleared?1000:reward;localStorage.setItem('neonOrbitClr'+stage,'1')}else if(stage===103){reward=cleared?1000:2000;localStorage.setItem('neonOrbitClr'+stage,'1')}else if(cleared){reward=Math.ceil(reward/2)}else{localStorage.setItem('neonOrbitClr'+stage,'1')}}coins+=reward;saveEconomy();questEvent('coins',reward);questEvent(gameMode==='infinite'?'wave':'stage',gameMode==='infinite'?infiniteWave:stage);if(gameMode!=='infinite'){state='over';graveDomain=null;graveNotes=[];$('hud').style.display='none';if(musicTrack==='insectFrost'||musicTrack==='insectTheme'||musicTrack==='berserker'||musicTrack==='chronoTime'||musicTrack==='monarch')stopMusic();else if(musicTrack==='requiem')setMusic('battle')}$('resultTitle').textContent='VICTORY';$('resultTitle').style.color='#59eaff';if(gameMode==='infinite'){infStats.waves++;blue.hp=Math.min(blue.max,blue.hp+(infiniteWave%5===0?30:10));infStats.coins+=reward;infiniteIntermission=0;if(infiniteWave===20){localStorage.setItem('neonOrbitInf20','1');if(!ownedWeapons.includes('eclipse'))setTimeout(()=>{if(typeof toast==='function')toast('ECLIPSE PENDULUM UNLOCKED · CLEARED INFINITE WAVE 20')},650)}enemyShots=[];enemySlashes=[];shots=[];storms=[];slashes=[];slashWaves=[];beams=[];traps=[];blackholes=[];toxicClouds=[];flameTrails=[];novaBalls=[];lightningStrikes=[];meteorImpact=null;texts.push({x:W/2,y:H/2-40,text:'WAVE '+infiniteWave+' CLEARED',color:'#baf8ff',life:1.6});toast('WAVE '+infiniteWave+' CLEARED');showTrial2Cards();updateHud()}else{if(stage===101)grantPride();else if(stage===102)grantShadow();else if(stage===103){if(!ownedSkins.includes('insecthashira'))grantInsectHashira()}else{unlockedStage=Math.max(unlockedStage,Math.min(LAST_STAGE,stage+1));localStorage.setItem('neonOrbitUnlocked',String(unlockedStage))}let exTrialShards=rollTrialExclusiveShards();if(stage===10){ch1Clear=true;localStorage.setItem('neonOrbitCh1Clear','1')}$('resultSub').textContent=(stage===101?'TRIAL 1 COMPLETE · SKIN UNLOCKED: THE PRIDE':stage===102?'TRIAL 2 COMPLETE · SKIN UNLOCKED: SHADOW MONARCH':stage===103?'TRIAL 3 COMPLETE \u00b7 SKIN UNLOCKED: INSECT HASHIRA':stage===10?'BOSS DEFEATED · CHAPTER 1 CLEARED · CHAPTER 2 AND INFINITE MODE UNLOCKED!':   stage===40?'CHAPTER 4 CLEARED · THE NATURAL HABITATS ARE STABILIZED':stage===30?'CHAPTER 3 CLEARED · THE RIFT IS SEALED · CHAPTER 4 UNLOCKED':stage===20?'CHAPTER 2 CLEARED · CHAPTER 3 UNLOCKED!':stage===LAST_STAGE?'ALL STAGES CLEARED':'STAGE '+stageLabel(stage)+' CLEARED · STAGE '+stageLabel(stage+1)+' UNLOCKED')+' · +'+reward+' COINS';$('againBtn').style.display='block';$('resultMenuBtn').style.display='block';$('againBtn').textContent='☰  STAGE SELECT';show('result')}}}
 function projectionFrameOnCollide(enemy,force,noCd){
  if(equippedSkin!=='projection'||acceleration||(!force&&projectionFrameCd>0)||!enemy||!enemy.isEnemy||enemy.hp<=0)return;
  if(projectionFrames.some(f=>f.target===enemy&&f.life>0))return;
@@ -1276,7 +1310,7 @@ function hookerNoCollideDamage(x){
  return (a.k==='chainhook'&&a.phase==='drag')||(a.k==='wallhook'&&a.phase==='pull');
 }
 function collide(a,b,dashHit=false){let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,nx=dx/d,ny=dy/d,over=a.r+b.r-d;if(over>0){let sa=a.heavy?.1:b.heavy?.9:.5,sb=1-sa,ia=a.heavy?.15:1,ib=b.heavy?.15:1;a.x-=nx*over*sa;b.x+=nx*over*sb;a.y-=ny*over*sa;b.y+=ny*over*sb;let rel=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny;let impulse=Math.max(5,Math.abs(rel)*.75+4);a.vx-=nx*impulse*ia;b.vx+=nx*impulse*ib;a.vy-=ny*impulse*ia;b.vy+=ny*impulse*ib;
-if(dashHit){if(a===blue){let sk=currentSkin(),id=equippedSkin;ring(b.x,b.y,sk.glow,140,skinRingStyle(id));if(id==='insecthashira'){ihButterflyBurst(b.x,b.y,12,1.8,3.1,.95,sk.color,sk.accent)}else{burst(b.x,b.y,sk.accent,20,9,skinShape(id));burst(b.x,b.y,sk.color,14,7,skinShape(id))}skinImpacts.push({x:b.x,y:b.y,id,life:.42,max:.42,seed:Math.random()*100});}if(a===blue&&b.isEnemy)projectionPlayerHit(b);if(b===blue&&a.isEnemy)projectionPlayerHit(a);if(!hookerNoCollideDamage(a)&&!projectionContactHit(a,b)&&!(a===blue&&equippedSkin==='eclipse')&&!(a&&(a.type==='demon'||a.type==='frozenlotus'))){_wisteriaSrc=a;hostileHit(b,12+(a===blue?meleeSkinBonus():0),b.x,b.y,'DASH',a.glow);_wisteriaSrc=null}a.dash=0;b.dash=0}else{if(a===blue&&b.isEnemy)projectionPlayerHit(b);if(b===blue&&a.isEnemy)projectionPlayerHit(a);if(!hookerNoCollideDamage(a)&&!(a===blue&&equippedWeapon!=='basic')&&!projectionContactHit(a,b)&&!(a===blue&&equippedSkin==='eclipse')&&!(b&&b.type==='frozenlotus')){_wisteriaSrc=a;hostileHit(b,5+(a===blue?meleeSkinBonus():0),b.x,b.y,'IMPACT',a.glow);_wisteriaSrc=null}if(!hookerNoCollideDamage(b)&&!projectionContactHit(a,b)&&!(b&&(b.type==='demon'||b.type==='frozenlotus'))){_wisteriaSrc=b;hostileHit(a,5,a===blue?b.x:a.x,a===blue?b.y:a.y,'IMPACT',b.glow);_wisteriaSrc=null}}
+if(dashHit){if(a===blue){let sk=currentSkin(),id=equippedSkin;ring(b.x,b.y,sk.glow,140,skinRingStyle(id));if(id==='insecthashira'){ihButterflyBurst(b.x,b.y,12,1.8,3.1,.95,sk.color,sk.accent)}else{burst(b.x,b.y,sk.accent,20,9,skinShape(id));burst(b.x,b.y,sk.color,14,7,skinShape(id))}skinImpacts.push({x:b.x,y:b.y,id,life:.42,max:.42,seed:Math.random()*100});}if(a===blue&&b.isEnemy)projectionPlayerHit(b);if(b===blue&&a.isEnemy)projectionPlayerHit(a);if(!hookerNoCollideDamage(a)&&!projectionContactHit(a,b)&&!(a===blue&&equippedSkin==='eclipse')&&!(a&&(a.type==='demon'||a.type==='frozenlotus'))){let _tOn=!!(equippedWeapon==='eclipse'&&eclAnchor&&eclAnchor.phase==='tether');let _cdb=12+(a===blue?meleeSkinBonus():0);if(_tOn&&a===blue&&b.isEnemy){_wisteriaSrc=a;hostileHit(b,_cdb*3,b.x,b.y,'DASH',a.glow);_wisteriaSrc=null}else if(_tOn&&b===blue&&a.isEnemy){_wisteriaSrc=a;hostileHit(b,_cdb*0.3,b.x,b.y,'DASH',a.glow);_wisteriaSrc=null}else{_wisteriaSrc=a;hostileHit(b,_cdb,b.x,b.y,'DASH',a.glow);_wisteriaSrc=null}}a.dash=0;b.dash=0}else{if(a===blue&&b.isEnemy)projectionPlayerHit(b);if(b===blue&&a.isEnemy)projectionPlayerHit(a);if(!hookerNoCollideDamage(a)&&!(a===blue&&equippedWeapon!=='basic')&&!projectionContactHit(a,b)&&!(a===blue&&equippedSkin==='eclipse')&&!(b&&b.type==='frozenlotus')){_wisteriaSrc=a;hostileHit(b,5+(a===blue?meleeSkinBonus():0),b.x,b.y,'IMPACT',a.glow);_wisteriaSrc=null}if(!hookerNoCollideDamage(b)&&!projectionContactHit(a,b)&&!(b&&(b.type==='demon'||b.type==='frozenlotus'))){_wisteriaSrc=b;hostileHit(a,5,a===blue?b.x:a.x,a===blue?b.y:a.y,'IMPACT',b.glow);_wisteriaSrc=null}}
 }}
 function bumpEnemies(a,b){let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,nx=dx/d,ny=dy/d,over=a.r+b.r-d;if(over<=0)return;
  a.x-=nx*over*.5;b.x+=nx*over*.5;a.y-=ny*over*.5;b.y+=ny*over*.5;
@@ -1657,7 +1691,7 @@ function update(dt){if(masterIntroActive()){elapsed+=dt;return}if(heartIntroActi
  for(let b of actors){b.dashCd=Math.max(0,b.dashCd-dt);b.dash=Math.max(0,b.dash-dt);b.hitFlash=Math.max(0,b.hitFlash-dt);b.trail.push({x:b.x,y:b.y,life:1});if(b.trail.length>16)b.trail.shift();b.dashTrail.forEach(t=>t.life-=dt);b.dashTrail=b.dashTrail.filter(t=>t.life>0);if(b.dash>0){b.dashTrail.push({x:b.x,y:b.y,life:.26});if(b.dashTrail.length>22)b.dashTrail.shift()}}
  let ix=(keys['ArrowRight']||keys['d']?1:0)-(keys['ArrowLeft']||keys['a']?1:0),iy=(keys['ArrowDown']||keys['s']?1:0)-(keys['ArrowUp']||keys['w']?1:0),il=Math.hypot(ix,iy)||1;if(touchMove){ix=touchMove.x;iy=touchMove.y;il=1}
  if(equippedSkin==='projection')updateSelfProjection(dt,ix,iy);
- if(state==='playing'&&blue.dash<=0&&!projectionRush&&!acceleration&&!frameEscape&&!heartIntroActive()){let boost=equippedSkin==='thunder'&&skinAbilityDuration>0?1.5:1;if(meteorCharge>0)boost*=.38;if(ecl.domCharge>0)boost*=.3;if(ecl.charge)boost*=.1;boost*=(odT>0?1.5:1);boost*=speedMul();boost*=(1+(trial2SpeedBonus||0));boost*=(1-.1*Math.min(5,blue.lotusSlowStacks||0));if(blue.rooted>0)boost*=.2;if(playerStun>0){boost=0;blue.vx*=Math.pow(.001,dt);blue.vy*=Math.pow(.001,dt);}blue.vx+=ix/il*20*boost*dt;blue.vy+=iy/il*20*boost*dt}
+ if(state==='playing'&&blue.dash<=0&&!projectionRush&&!acceleration&&!frameEscape&&!heartIntroActive()){let boost=equippedSkin==='thunder'&&skinAbilityDuration>0?1.5:1;if(meteorCharge>0)boost*=.38;if(ecl.domCharge>0)boost*=.3;if(ecl.charge)boost*=.1;if(equippedWeapon==='eclipse'&&keys.j&&!eclAnchor)boost*=.4;/* Eclipse Orbit: 60% slowness while J is held */boost*=(odT>0?1.5:1);boost*=speedMul();boost*=(1+(trial2SpeedBonus||0));boost*=(1-.1*Math.min(5,blue.lotusSlowStacks||0));if(blue.rooted>0)boost*=.2;if(playerStun>0){boost=0;blue.vx*=Math.pow(.001,dt);blue.vy*=Math.pow(.001,dt);}blue.vx+=ix/il*20*boost*dt;blue.vy+=iy/il*20*boost*dt}
   // Absolute Aura: Shadow Monarch + Shadow Daggers, stand still 5s to summon swordman void-ball
   if(state==='playing'&&razorShadowActive()&&!heartIntroActive()){let still=Math.hypot(ix,iy)<0.1&&blue.dash<=0;if(still){absoluteAuraT=Math.min(5,absoluteAuraT+dt);if(absoluteAuraT>=5){absoluteAuraT=0;spawnAbsoluteAuraAlly();}}else absoluteAuraT=Math.max(0,absoluteAuraT-dt*2);shadowMana=Math.min(SHADOW_MANA_MAX,shadowMana+dt);shadowSystemCd=Math.max(0,shadowSystemCd-dt);}else{absoluteAuraT=Math.max(0,absoluteAuraT-dt*2);if(!razorShadowActive()){shadowMana=100;shadowSystemCd=0;}}
  for(let e of enemies)if(e.ice)iceUpdate(e,dt);
@@ -5866,7 +5900,7 @@ if(TOUCH){document.documentElement.classList.add('touch');
   for(let ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,e=>{if(e.pointerId!==id)return;id=null;b.classList.remove('down');if(k==='J'){attackHeld=false;keys.j=false}})}
  // Holding ATTACK keeps firing (the hammer instead charges until released).
  {const _u=update;update=function(dt){if(attackHeld&&equippedWeapon!=='hammer'&&weaponCd<=0&&!(equippedWeapon==='trap'&&traps.length>=5))firePrimary();_u(dt)}}
- const NAMES={saber:['SLASH','IMPULSE'],laser:['SHOOT','BEAM'],trap:['TRAP','HOMING'],disc:['DISC','SCATTER'],hammer:['HOLD','RAMPAGE'],sunaxe:['HOLD','NO SKILL'],katana:['SLASH','SKILL'],insectkatana:['THRUST','STING'],razor:['SWING','CUT'],needle:['THRUST','BIND'],coil:['ZAP','STORM'],seeker:['BOLT','SALVO'],rail:['HOLD','OVERCHARGE']};
+ const NAMES={saber:['SLASH','IMPULSE'],laser:['SHOOT','BEAM'],trap:['TRAP','HOMING'],disc:['DISC','SCATTER'],hammer:['HOLD','RAMPAGE'],sunaxe:['HOLD','NO SKILL'],katana:['SLASH','SKILL'],insectkatana:['THRUST','STING'],razor:['SWING','CUT'],needle:['THRUST','BIND'],coil:['ZAP','STORM'],seeker:['BOLT','SALVO'],rail:['HOLD','OVERCHARGE'],eclipse:['SPIN','ANCHOR']};
  const POWER={verdant:'HEAL',void:'HOLE',frost:'ZERO',shadow:'SEAL',toxic:'CLOUD',thunder:'FLASH',inferno:'TRAIL',prism:'NOVA',chrono:'DOMAIN',blossom:'BLOOM',rust:'FIELD',projection:'FRAME',abyssal:'CHOIR', gravebeat:'LAST PIECE',solar:'METEOR',eclipse:'SHRINE'};
  const btnC={};const setBtn=(k,show,name,cd)=>{let b=$('t'+k),c=btnC[k]||(btnC[k]={}),sd=show?'flex':'none';if(c.d!==sd){b.style.display=sd;c.d=sd}if(!show)return;if(c.n!==name){b.firstChild.textContent=name;c.n=name}let tx=cd>0?(cd<10?cd.toFixed(1):Math.ceil(cd))+'s':'';if(c.t!==tx){b.lastChild.textContent=tx;c.t=tx}let cl=cd>0;if(c.c!==cl){b.classList.toggle('cool',cl);c.c=cl}};
  {const _r=render;render=function(){_r();let on=state==='playing'&&!portrait(),was=ui.style.display==='block';if(was!==on)ui.style.display=on?'block':'none';
@@ -5874,6 +5908,24 @@ if(TOUCH){document.documentElement.classList.add('touch');
    let ecl_=isEcl(),basic=equippedWeapon==='basic',n=ecl_?['CUT','FURNACE']:NAMES[equippedWeapon];
    ui.classList.toggle('dashmain',!n);
    setBtn('J',!!n,n&&n[0],weaponCd);setBtn('K',!!n,n&&n[1],skillCd);setBtn('Q',!!POWER[equippedSkin],POWER[equippedSkin],skinAbilityCd);setBtn('D',basic,'DASH',blue.dashCd);setBtn('G',true,'GUARD',guardCd>0?guardCd:0)}}
+}
+
+/* ===== Laptop / desktop mouse controls: cursor aiming, LMB = primary (J), RMB = skill (K). Touch devices are untouched. ===== */
+if(!TOUCH){
+ const mvMouse=e=>{let r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;let x=(e.clientX-r.left)/r.width*W,y=(e.clientY-r.top)/r.height*H,inside=e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;mouseAim.x=x;mouseAim.y=y;mouseAim.active=inside};
+ window.addEventListener('mousemove',mvMouse,{passive:true});
+ window.addEventListener('mouseout',e=>{if(!e.relatedTarget)mouseAim.active=false});
+ canvas.addEventListener('contextmenu',e=>e.preventDefault());
+ canvas.addEventListener('mousedown',e=>{
+  if(state!=='playing'||(e.button!==0&&e.button!==2))return;
+  e.preventDefault();initAudio();mvMouse(e);
+  if(e.button===0){mouseHeld=true;keys.j=true;if(equippedSkin==='projection')startFrameEscape();else firePrimary()}
+  else{if(equippedSkin==='projection')startAcceleration();else useSkill()}
+ });
+ window.addEventListener('mouseup',e=>{if(e.button===0){mouseHeld=false;keys.j=false}});
+ window.addEventListener('blur',()=>{mouseHeld=false;keys.j=false});
+ // Holding LMB keeps attacking; hammer / sun axe / railspike run their own hold-and-release logic through keys.j.
+ {const _uM=update;update=function(dt){_uM.apply(this,arguments);if(mouseHeld&&state==='playing'&&weaponCd<=0&&equippedWeapon!=='basic'&&equippedWeapon!=='hammer'&&equippedWeapon!=='sunaxe'&&equippedWeapon!=='rail'&&!(equippedWeapon==='trap'&&traps.length>=5)&&!masterIntroActive()&&!heartIntroActive())firePrimary()}}
 }
 
 
@@ -5913,15 +5965,15 @@ function summonFx(id,rar,dup,opts){let ri=['Common','Rare','Epic','Legendary','M
    if(t>T){g.fillStyle='#8ea9c7';g.font='12px Segoe UI,sans-serif';g.fillText(opts&&opts.total?(opts.idx<opts.total?'CLICK FOR NEXT':'CLICK TO SEE ALL'):'CLICK TO CLOSE',cx,h-30)}g.globalAlpha=1}
   g.globalCompositeOperation='lighter';for(let i=ps.length-1;i>=0;i--){let p=ps[i];if(p.in){let dx=cx-p.x,dy=cy-p.y,d=Math.hypot(dx,dy);p.x+=dx*.035*(1+k*2);p.y+=dy*.035*(1+k*2);if(d<12||t>=Tc){ps.splice(i,1);continue}}else{p.x+=p.vx;p.y+=p.vy;p.vx*=.97;p.vy*=.97;p.vy+=.03;p.k+=.012;if(p.k>1){ps.splice(i,1);continue}}g.globalAlpha=p.in?.9:1-p.k;g.fillStyle=p.c;g.fillRect(p.x-p.s,p.y-p.s,p.s*2,p.s*2)}g.globalAlpha=1})()}
 // --- Weapon selection (same layout as skin selection)
-const WP_ORDER=['basic','saber','hammer','sunaxe','katana','insectkatana','needle','laser','trap','disc','razor','coil','seeker','rail'];let wpSel='basic',wpRaf=0,wpT=0,wpPrevT=0;const wpx=$('wpPrev').getContext('2d');
+const WP_ORDER=['basic','saber','hammer','sunaxe','katana','insectkatana','needle','eclipse','laser','trap','disc','razor','coil','seeker','rail'];let wpSel='basic',wpRaf=0,wpT=0,wpPrevT=0;const wpx=$('wpPrev').getContext('2d');
 openWeapons=function(){wpSel=isPride()?'sunaxe':isShadow()?'razor':(weaponData[equippedWeapon]?equippedWeapon:'basic');renderWeapons();show('weapons');if(!wpRaf){wpPrevT=performance.now();wpRaf=requestAnimationFrame(wpLoop)}}
 renderWeapons=function(){updateCoinLabels();let list=$('wpList');list.innerHTML='';let sk=currentSkin(),pride=isPride(),shadow=isShadow();
- for(let type of ['Melee','Range']){list.appendChild(rarityHead(type==='Melee'?'⚔ MELEE':'➤ RANGE',''));for(let id of WP_ORDER.filter(k=>weaponData[k]&&weaponData[k].type===type)){let w=weaponData[id],owned=ownedWeapons.includes(id),b=document.createElement('button');let prideOnly=id==='sunaxe'&&!pride,prideSealed=pride&&id!=='sunaxe',shadowSealed=shadow&&id!=='razor';b.className='selcard'+(id===wpSel?' on':'');b.style.setProperty('--c',sk.color);let note=equippedWeapon===id?(id==='razor'?(razorVariant==='shadow'?'EQUIPPED · SHADOW':'EQUIPPED · NORMAL'):'EQUIPPED'):shadowSealed?'SEALED · SHADOW MONARCH WIELDS ONLY MONO RAZORS':prideSealed?'SEALED · PRIDE ONLY WIELDS SUN AXE':prideOnly?'🔒 ONLY THE PRIDE CAN WIELD THIS':owned?'OWNED':(id==='insectkatana'&&!ownedSkins.includes('insecthashira')?'🔒 INSECT HASHIRA':id==='insectkatana'?w.cost+' ◈':id==='katana'&&!katanaUnlocked()?'🔒 STAGE 10 BOSS':id==='razor'&&!razorUnlocked()?'🔒 CH.2 STAGE 10':ch2WeaponLocked(id)?'🔒 CLEAR CHAPTER 2':'🔒 '+w.cost+' ◈');b.innerHTML='<canvas class="wicon" width="96" height="56" data-wid="'+id+'" style="opacity:'+((owned||id==='sunaxe'||id==='razor')&&!prideOnly&&!prideSealed&&!shadowSealed&&!ch2WeaponLocked(id)?1:.4)+'"></canvas><span><strong style="color:'+sk.color+'">'+w.name+'</strong><small>'+note+(owned?' · LV.'+weaponLevel(id):'')+' · '+w.kind.toUpperCase()+' · '+(type==='Melee'?'⚔':'➤')+'</small></span>';b.onclick=()=>{wpSel=id;renderWeapons()};list.appendChild(b)}}
+ for(let type of ['Melee','Range']){list.appendChild(rarityHead(type==='Melee'?'⚔ MELEE':'➤ RANGE',''));for(let id of WP_ORDER.filter(k=>weaponData[k]&&weaponData[k].type===type)){let w=weaponData[id],owned=ownedWeapons.includes(id),b=document.createElement('button');let prideOnly=id==='sunaxe'&&!pride,prideSealed=pride&&id!=='sunaxe',shadowSealed=shadow&&id!=='razor';b.className='selcard'+(id===wpSel?' on':'');b.style.setProperty('--c',sk.color);let note=equippedWeapon===id?(id==='razor'?(razorVariant==='shadow'?'EQUIPPED · SHADOW':'EQUIPPED · NORMAL'):'EQUIPPED'):shadowSealed?'SEALED · SHADOW MONARCH WIELDS ONLY MONO RAZORS':prideSealed?'SEALED · PRIDE ONLY WIELDS SUN AXE':prideOnly?'🔒 ONLY THE PRIDE CAN WIELD THIS':owned?'OWNED':(id==='insectkatana'&&!ownedSkins.includes('insecthashira')?'🔒 INSECT HASHIRA':id==='insectkatana'?w.cost+' ◈':id==='katana'&&!katanaUnlocked()?'🔒 STAGE 10 BOSS':id==='razor'&&!razorUnlocked()?'🔒 CH.2 STAGE 10':ch2WeaponLocked(id)?'🔒 CLEAR CHAPTER 2':(id==='eclipse'&&eclipseLocked())?'🔒 CLEAR INFINITE WAVE 20':'🔒 '+w.cost+' ◈');b.innerHTML='<canvas class="wicon" width="96" height="56" data-wid="'+id+'" style="opacity:'+((owned||id==='sunaxe'||id==='razor')&&!prideOnly&&!prideSealed&&!shadowSealed&&!ch2WeaponLocked(id)&&!(id==='eclipse'&&eclipseLocked())?1:.4)+'"></canvas><span><strong style="color:'+sk.color+'">'+w.name+'</strong><small>'+note+(owned?' · LV.'+weaponLevel(id):'')+' · '+w.kind.toUpperCase()+' · '+(type==='Melee'?'⚔':'➤')+'</small></span>';b.onclick=()=>{wpSel=id;renderWeapons()};list.appendChild(b)}}
  paintWeaponIcons();
- let w=weaponData[wpSel],owned=ownedWeapons.includes(wpSel),katanaLocked=(wpSel==='katana'&&!katanaUnlocked()),razorLocked=(wpSel==='razor'&&!razorUnlocked()&&!isShadow()),prideOnly=wpSel==='sunaxe'&&!pride,prideSealed=pride&&wpSel!=='sunaxe',shadowSealed=shadow&&wpSel!=='razor',insectKatana=wpSel==='insectkatana',insectSkinUnlocked=ownedSkins.includes('insecthashira'),insectBlocked=insectKatana&&(owned?!ikCanWield():!insectSkinUnlocked),ch2Locked=ch2WeaponLocked(wpSel);
+ let w=weaponData[wpSel],owned=ownedWeapons.includes(wpSel),katanaLocked=(wpSel==='katana'&&!katanaUnlocked()),razorLocked=(wpSel==='razor'&&!razorUnlocked()&&!isShadow()),prideOnly=wpSel==='sunaxe'&&!pride,prideSealed=pride&&wpSel!=='sunaxe',shadowSealed=shadow&&wpSel!=='razor',insectKatana=wpSel==='insectkatana',insectSkinUnlocked=ownedSkins.includes('insecthashira'),insectBlocked=insectKatana&&(owned?!ikCanWield():!insectSkinUnlocked),ch2Locked=ch2WeaponLocked(wpSel),eclLocked=wpSel==='eclipse'&&eclipseLocked();
  let spec=wpSel==='razor'?RAZOR_SPECS[razorVariant==='shadow'?'shadow':'normal']:null;
  $('wpName').textContent=spec?spec.title:w.name;$('wpName').style.color=spec?spec.tone:sk.color;
- $('wpRar').textContent=spec?spec.rarity:w.type.toUpperCase()+' · '+w.kind.toUpperCase()+(shadowSealed?' · SEALED BY THE SHADOW MONARCH':prideOnly?' · PRIDE EXCLUSIVE':prideSealed?' · SEALED BY THE PRIDE':owned?'':ch2Locked?' · CLEAR CHAPTER 2':(coins>=w.cost?' · BUY '+w.cost+' ◈':' · NEED '+w.cost+' ◈'));
+ $('wpRar').textContent=spec?spec.rarity:w.type.toUpperCase()+' · '+w.kind.toUpperCase()+(shadowSealed?' · SEALED BY THE SHADOW MONARCH':prideOnly?' · PRIDE EXCLUSIVE':prideSealed?' · SEALED BY THE PRIDE':owned?'':eclLocked?' · CLEAR INFINITE WAVE 20':ch2Locked?' · CLEAR CHAPTER 2':(coins>=w.cost?' · BUY '+w.cost+' ◈':' · NEED '+w.cost+' ◈'));
  $('wpStats').innerHTML='<div class="wpgrid"><div class="wpstat"><em>Attack</em><b>'+w.attack+'</b></div><div class="wpstat"><em>Damage</em><b>'+w.damage+'</b></div><div class="wpstat"><em>Cooldown</em><b>'+w.cooldown+'</b></div><div class="wpstat"><em>Range</em><b>'+w.range+'</b></div><div class="wpstat wide"><em>Skill</em><b>'+(w.cleanName||w.skill||'—')+'</b></div></div>';
  let lv=weaponLevel(wpSel),lvMax=lv>=WEAPON_MAX_LEVEL,lvCost=weaponUpgradeCost(wpSel),lvPct=(lv-1)*WEAPON_LEVEL_PCT,nextPct=lv*WEAPON_LEVEL_PCT,pips='';for(let i=1;i<=WEAPON_MAX_LEVEL;i++)pips+='<i class="'+(i<=lv?(lvMax?' max':' on'):'')+'"></i>';
  let lbox=$('wpLevel');
@@ -5943,8 +5995,8 @@ renderWeapons=function(){updateCoinLabels();let list=$('wpList');list.innerHTML=
    else insectText='BUY & EQUIP · '+w.cost+' ◈';
    if(equippedWeapon===wpSel)insectText='EQUIPPED';
   }
-  eb.disabled=isEcl()||projSealed||insectBlocked||prideOnly||prideSealed||shadowSealed||katanaLocked||razorLocked||ch2Locked||(!owned&&coins<w.cost&&!prideOnly)||(equippedWeapon===wpSel&&!razorEquipped);
- eb.textContent=isEcl()?'SEALED · ECLIPSE CORE':projSealed?'SEALED · PROJECTION FRAME USES ONLY BASIC DASH':insectKatana?insectText:shadowSealed?'SEALED · SHADOW MONARCH WIELDS ONLY THE MONO RAZORS':prideOnly?'🔒 ONLY THE PRIDE CAN WIELD THIS':prideSealed?'SEALED · THE PRIDE WIELDS ONLY THE SUN AXE':katanaLocked?'🔒 BEAT STAGE 10 BOSS':razorLocked?'🔒 BEAT CH.2 STAGE 10':ch2Locked?'🔒 CLEAR CHAPTER 2':razorEquipped?'CHANGE BLADES · '+(razorVariant==='shadow'?'SHADOW DAGGERS':'NORMAL'):owned?'EQUIP THIS WEAPON':'BUY & EQUIP · '+w.cost+' ◈'}
+  eb.disabled=isEcl()||projSealed||insectBlocked||prideOnly||prideSealed||shadowSealed||katanaLocked||razorLocked||ch2Locked||eclLocked||(!owned&&coins<w.cost&&!prideOnly)||(equippedWeapon===wpSel&&!razorEquipped);
+ eb.textContent=isEcl()?'SEALED · ECLIPSE CORE':projSealed?'SEALED · PROJECTION FRAME USES ONLY BASIC DASH':insectKatana?insectText:shadowSealed?'SEALED · SHADOW MONARCH WIELDS ONLY THE MONO RAZORS':prideOnly?'🔒 ONLY THE PRIDE CAN WIELD THIS':prideSealed?'SEALED · THE PRIDE WIELDS ONLY THE SUN AXE':katanaLocked?'🔒 BEAT STAGE 10 BOSS':razorLocked?'🔒 BEAT CH.2 STAGE 10':ch2Locked?'🔒 CLEAR CHAPTER 2':eclLocked?'🔒 CLEAR INFINITE WAVE 20':razorEquipped?'CHANGE BLADES · '+(razorVariant==='shadow'?'SHADOW DAGGERS':'NORMAL'):owned?'EQUIP THIS WEAPON':'BUY & EQUIP · '+w.cost+' ◈'}
 $('wpEquip').onclick=()=>{if(isEcl()||isProjection())return;if(isPride()&&wpSel!=='sunaxe'){toast('THE PRIDE WIELDS ONLY THE SUN AXE');return}if(wpSel==='sunaxe'&&!isPride()){toast('ONLY THE PRIDE CAN WIELD THE SUN AXE');return}if(isShadow()&&wpSel!=='razor'){toast('THE SHADOW MONARCH WIELDS ONLY THE MONO RAZORS');return}if(equippedSkin==='insecthashira'&&wpSel!=='insectkatana'){toast('INSECT HASHIRA WIELDS ONLY THE INSECT KATANA');return}if(wpSel==='insectkatana'){
  let insectOwned=ownedWeapons.includes('insectkatana');
  if(insectOwned){
@@ -5956,7 +6008,7 @@ $('wpEquip').onclick=()=>{if(isEcl()||isProjection())return;if(isPride()&&wpSel!
   coins-=w.cost;ownedWeapons.push('insectkatana');saveEconomy();renderWeapons();toast(w.name.toUpperCase()+' PURCHASED');return
  }
 }
-if(wpSel==='katana'&&!katanaUnlocked()){toast('🔒 BEAT THE STAGE-10 BOSS TO UNLOCK KATANA');return}if(ch2WeaponLocked(wpSel)){toast('🔒 CLEAR CHAPTER 2 TO UNLOCK '+weaponData[wpSel].name.toUpperCase());return}if(wpSel==='razor'&&!razorUnlocked()&&!isShadow()){toast('🔒 CLEAR CHAPTER 2 STAGE 10 TO UNLOCK MONO RAZORS');return}if(wpSel==='razor'){openRazorPick();return}if(equippedWeapon===wpSel)return;let w=weaponData[wpSel];if(!ownedWeapons.includes(wpSel)){if(coins<w.cost)return;coins-=w.cost;ownedWeapons.push(wpSel);toast(w.name.toUpperCase()+' PURCHASED')}equippedWeapon=wpSel;saveEconomy();renderWeapons();toast(w.name.toUpperCase()+' EQUIPPED')};
+if(wpSel==='katana'&&!katanaUnlocked()){toast('🔒 BEAT THE STAGE-10 BOSS TO UNLOCK KATANA');return}if(ch2WeaponLocked(wpSel)){toast('🔒 CLEAR CHAPTER 2 TO UNLOCK '+weaponData[wpSel].name.toUpperCase());return}if(wpSel==='eclipse'&&eclipseLocked()){toast('🔒 CLEAR INFINITE WAVE 20 TO UNLOCK ECLIPSE PENDULUM');return}if(wpSel==='razor'&&!razorUnlocked()&&!isShadow()){toast('🔒 CLEAR CHAPTER 2 STAGE 10 TO UNLOCK MONO RAZORS');return}if(wpSel==='razor'){openRazorPick();return}if(equippedWeapon===wpSel)return;let w=weaponData[wpSel];if(!ownedWeapons.includes(wpSel)){if(coins<w.cost)return;coins-=w.cost;ownedWeapons.push(wpSel);toast(w.name.toUpperCase()+' PURCHASED')}equippedWeapon=wpSel;saveEconomy();renderWeapons();toast(w.name.toUpperCase()+' EQUIPPED')};
 function openRazorPick(){
  let sh=isShadow();
  $('razorPickSub').textContent=sh?'Choose the blades the Shadow Monarch will carry.':'Choose the classic Mono Razors. Shadow Daggers require the Shadow Monarch.';
@@ -6034,13 +6086,14 @@ function wpRender(g,id,sk,t,bgOn){let c=120,bx=c-34,by=c+Math.sin(t*2)*3,ph=(t%1
    g.beginPath();g.arc(hp[0],hp[1],26,0,TAU);g.globalAlpha=.18;g.fill();g.globalAlpha=1;
    g.save();g.translate(hp[0],hp[1]);g.rotate(ang);g.beginPath();g.moveTo(24,0);g.lineTo(4,-4.4);g.lineTo(-12,0);g.lineTo(4,4.4);g.closePath();g.fill();g.stroke();g.beginPath();g.arc(-15,0,3.8,0,TAU);g.stroke();g.restore();
    g.restore()}
+  else if(id==='eclipse'){g.save();g.translate(bx,by);g.scale(1.3,1.3);g.translate(-bx,-by);g.shadowBlur=24;let gr0=g.createRadialGradient(bx-8,by-9,2,bx,by,28);gr0.addColorStop(0,'#fff');gr0.addColorStop(.25,sk.color);gr0.addColorStop(1,sk.glow);g.fillStyle=gr0;g.beginPath();g.arc(bx,by,26.5,0,6.283);g.fill();g.shadowBlur=0;let ic=g.canvas.width===96,ang=ic?-.34+.22*Math.sin(t*2.4):-.32+t*1.05,sp=ic?.28*Math.sin(t*2.4+1.2):(t*1.05-.3),te=ic?3+Math.sin(t*2.1)*1.2:2.5+2.5*Math.abs(Math.sin(t*1.4));drawEclipseModel(g,bx,by,ang,sk,t,26,{ready:true,idle:true,spin:sp,tension:te,wFire:ic?.4:((t%1.6)<.4?.9:0)});g.restore();return}
   else if(id==='coil'||id==='seeker'||id==='rail'){g.save();g.translate(bx,by);g.scale(1.3,1.3);g.translate(-bx,-by);g.shadowBlur=24;let gr0=g.createRadialGradient(bx-8,by-9,2,bx,by,28);gr0.addColorStop(0,'#fff');gr0.addColorStop(.25,sk.color);gr0.addColorStop(1,sk.glow);g.fillStyle=gr0;g.beginPath();g.arc(bx,by,26.5,0,6.283);g.fill();g.shadowBlur=0;drawRangeModel(g,bx,by,-.14+.05*Math.sin(t*1.4),id,sk,t,26,{ready:true,idle:true,wFire:.14+.1*Math.sin(t*3),over:id==='rail'});g.restore();return}
   g.shadowBlur=24;let gr=g.createRadialGradient(bx-8,by-9,2,bx,by,32);gr.addColorStop(0,'#fff');gr.addColorStop(.25,sk.color);gr.addColorStop(1,sk.glow);g.fillStyle=gr;g.beginPath();g.arc(bx,by,30,0,6.283);g.fill();g.shadowBlur=0}
 
 function wpDraw(dt){wpRender(wpx,wpSel,currentSkin(),wpT+=dt,true)}
 function paintWeaponIcons(){let list=$('wpList');if(!list)return;let sk=currentSkin();
- const crops={basic:[74,120,108,64],saber:[126,112,166,96],katana:[126,112,166,96],hammer:[122,118,152,88],sunaxe:[126,116,160,94],insectkatana:[134,112,180,104],needle:[130,120,152,88],laser:[146,120,180,104],trap:[138,120,158,90],disc:[132,120,160,92],razor:[102,120,136,86],coil:[138,120,176,102],seeker:[138,120,176,102],rail:[138,120,176,102]};
- const poses={basic:.4,saber:.55,katana:.55,hammer:.5,sunaxe:.5,insectkatana:.55,razor:.4,laser:.58,trap:.4,disc:.45,needle:.42,coil:.8,seeker:.8,rail:.8};
+ const crops={basic:[74,120,108,64],saber:[126,112,166,96],katana:[126,112,166,96],hammer:[122,118,152,88],sunaxe:[126,116,160,94],insectkatana:[134,112,180,104],needle:[130,120,152,88],laser:[146,120,180,104],trap:[138,120,158,90],disc:[132,120,160,92],razor:[102,120,136,86],coil:[138,120,176,102],seeker:[138,120,176,102],rail:[138,120,176,102],eclipse:[34,62,186,108]};
+ const poses={basic:.4,saber:.55,katana:.55,hammer:.5,sunaxe:.5,insectkatana:.55,razor:.4,laser:.58,trap:.4,disc:.45,needle:.42,coil:.8,seeker:.8,rail:.8,eclipse:.35};
  for(let ic of list.querySelectorAll('canvas.wicon')){let id=ic.getAttribute('data-wid'),ictx=ic.getContext('2d');if(!ictx)continue;let cr=crops[id]||[132,120,188,108],t0=poses[id]||.5,sx=ic.width/cr[2],sy=ic.height/cr[3];ictx.save();ictx.setTransform(1,0,0,1,0,0);ictx.clearRect(0,0,ic.width,ic.height);ictx.setTransform(sx,0,0,sy,ic.width/2-cr[0]*sx,ic.height/2-cr[1]*sy);wpRender(ictx,id,sk,t0,false);ictx.restore()}}
 // --- Guard (G / Shift, 0.5s) and Parry (attacks colliding)
 var guardT=0,guardCd=0,hitStop=0,pFlash=0,kbs=[],perfectWindow=0;const GUARD_TIME=.5,GUARD_CD=5,PERFECT_WINDOW=.22;
@@ -6098,7 +6151,7 @@ Object.assign(FOES,{
 CHAPTER2[13]={name:'BRUTE FORCE',reward:40,types:['brute','swordman','swordman']};
 var combo=0,comboT=0,odT=0,bWaves=[];const COMBO_TIME=8,COMBO_NEED=20,OD_TIME=8,BR_R=[125,185,250],BR_SMASH=125;
 // combo counts every direct hit on an enemy (damage-over-time ticks excluded)
-{const _dm2=damage;damage=function(t,a,x,y,l,c){let direct=t&&t.isEnemy&&a>0&&state==='playing'&&!/BURN|POISON|TOX|CLOUD|ECLIPSE|BEAM|FLAME/i.test(String(l)),hit=direct;_dm2.call(this,t,direct&&odT>0?a+10:a,x,y,l,c);if(hit){comboT=COMBO_TIME;if(odT<=0){combo++;if(combo>=COMBO_NEED){combo=0;comboT=0;odT=OD_TIME;toast('OVERDRIVE!');ring(blue.x,blue.y,'#ff9a1f',170,'solar');ring(blue.x,blue.y,'#fff2c0',110,'plain');burst(blue.x,blue.y,'#ffb347',36,10,'flare');texts.push({x:blue.x,y:blue.y-48,text:'OVERDRIVE!',color:'#ffb347',life:1.2});shake=Math.max(shake,18)}}}}}
+{const _dm2=damage;damage=function(t,a,x,y,l,c){let direct=t&&t.isEnemy&&a>0&&state==='playing'&&String(l)!=='ECLIPSE'&&!/BURN|POISON|TOX|CLOUD|BEAM|FLAME/i.test(String(l)),hit=direct;_dm2.call(this,t,direct&&odT>0?a+10:a,x,y,l,c);if(hit){comboT=COMBO_TIME;if(odT<=0){combo++;if(combo>=COMBO_NEED){combo=0;comboT=0;odT=OD_TIME;toast('OVERDRIVE!');ring(blue.x,blue.y,'#ff9a1f',170,'solar');ring(blue.x,blue.y,'#fff2c0',110,'plain');burst(blue.x,blue.y,'#ffb347',36,10,'flare');texts.push({x:blue.x,y:blue.y-48,text:'OVERDRIVE!',color:'#ffb347',life:1.2});shake=Math.max(shake,18)}}}}}
 {const _up2=update;update=function(dt){if(hitStop<=0&&state==='playing'){if(comboT>0){comboT-=dt;if(comboT<=0)combo=0}if(odT>0){odT=Math.max(0,odT-dt);let x=dt*(1/.7-1);weaponCd=Math.max(0,weaponCd-x);skillCd=Math.max(0,skillCd-x);skinAbilityCd=Math.max(0,skinAbilityCd-x);blue.dashCd=Math.max(0,blue.dashCd-x);guardCd=Math.max(0,guardCd-x);freezeReady=Math.max(0,freezeReady-x);poisonReady=Math.max(0,poisonReady-x);if(equippedSkin==='thunder')thunderTimer-=x;if(equippedSkin==='chrono')chronoPassiveTimer-=x;if(Math.random()<.5)particles.push({x:blue.x+(Math.random()-.5)*34,y:blue.y+(Math.random()-.5)*34,vx:(Math.random()-.5)*1.5,vy:-1-Math.random()*2,life:.45,max:.45,size:2+Math.random()*3,color:Math.random()<.5?'#ff9a1f':'#ffd36a',shape:'flare'})}
  let cf=document.getElementById('comboFill'),cl=document.getElementById('comboLbl');if(cf){let od=odT>0;cf.style.width=(od?odT/OD_TIME:comboT/COMBO_TIME)*100+'%';cf.style.background=od?'linear-gradient(90deg,#ff3d1f,#ffb347,#fff2c0)':'linear-gradient(90deg,#ff7a00,#ffb347)';let s=od?'OVERDRIVE · '+odT.toFixed(1)+'s · +10 DAMAGE · +50% SPEED · -30% CD':'COMBO ×'+combo+' / '+COMBO_NEED;if(cl.textContent!==s)cl.textContent=s;cl.style.color=od?'#fff2c0':'#ffb347';cf.parentNode.style.opacity=od||combo>0?1:.45}}_up2(dt)}}
 document.getElementById('hud').insertAdjacentHTML('beforeend','<div id="comboHud"><div id="comboLbl" style="font:900 10px Segoe UI,sans-serif;letter-spacing:.16em;color:#ffb347;text-shadow:0 0 8px #ff7a00;margin-bottom:2px">COMBO ×0 / 20</div><div class="dashbar" style="opacity:.45"><div id="comboFill" style="height:100%;width:0;background:linear-gradient(90deg,#ff7a00,#ffb347);box-shadow:0 0 14px #ff8a1f;transition:width .08s"></div></div></div>');
@@ -6529,7 +6582,7 @@ const EIDX=[
  {id:'mossy',name:'MOSSY',hp:'200 + 10 shields',speed:'3.5',r:60,dmg:'24 AOE + 1s stun',role:'Tank · Stage 4-6',color:'#3f9f5c',glow:'#2fd36a',skills:'MOSS DASH SMASH — winds up, dashes at you, then smashes a wide area for 24 AOE damage and stuns you for 1 second.\nMOSS HURL — 30% chance to grab a nearby enemy, hold it up with a warning telegraph, then throw it at you for 18 damage. The thrown enemy lands stunned for 2 seconds.\nMOSS SHELL — carries 10 shields. Every hit removes one shield and deals no HP damage; HP only drops after all 10 shields are gone.\nThorn Splitter model, without the thorn collar spikes.'},
 
  {id:'hooker',name:'HOOKER',hp:'200',speed:'3.4',r:36,dmg:'12 + drag',role:'Controller · Stages 4-5 / 4-6',color:'#3f9f5c',glow:'#2fd36a',skills:'CHAIN HOOK — telegraphs and winds up, then fires a long-range chain at you. On hit it deals 12 damage, stuns you and drags you in toward itself.\nWALL HOOK — when you are out of chain range (or too close), it anchors the chain to the nearest wall and pulls itself toward that wall to reposition.\nVine chain controller with a spiked hook arm.'},
-  {id:'heartverdant',name:'HEART OF VERDANT',hp:'1500 + 10 shields',speed:'0',r:96,dmg:'10 / 12 / 24 / 26 / 32',role:'Boss · Stage 4-10',color:'#3f9f5c',glow:'#2fd36a',skills:'FOUR HOOKS — fires four slow chains one at a time. Each is aimed once at a point near you and anchored to the map edge; the aim locks when the throw starts, so step out of the line. A missed chain reels itself back into the heart, then it throws the next one. A hit deals 12 damage and either reels the heart in or drags you toward it.\nBODY SLAM — after a hook connects, the heart crashes down in a huge area for 24 damage and hurls you away.\nSPORE ORBS — every 15 seconds it spits three spores that chase for 5 seconds, explode on contact (or when time runs out) for 10 damage and poison.\nWALL TETHERS — eight living tentacles, two per wall, that step and re-plant along the arena edges like spider legs; it never walks and only moves by hauling on them.\nCHARGE — every fourth attack, it charges for 5 seconds and gains 10 shields; breaking all 10 cancels the charge, otherwise it blooms a healing ground that restores 3% of its max HP every second for 10 seconds and poisons anything standing in it.\nVERDANT RUSH - the heart rushes to close the distance whenever you get far from it; it winds up, then rockets in a locked straight line and is immune to all damage while charging. Contact deals 26 damage and roughly knocks both of you apart. If it misses, it slams into the arena wall: the crash knocks you back roughly, still deals 18 damage, and stuns the heart for 3 seconds.\nROOT SLAM — a telegraphed close-range ground slam for 32 damage that stuns for 1 second; from a distance it throws hooks instead.\nMOSS SHELL — 10 shields absorb hits before its HP can drop.\nVERDANT ENRAGE — below 50% HP it turns molten orange, attacks and repositions twice as fast, skitters its tethers wildly across the arena, blooms 5 fresh shields every 10 seconds, becomes immune to stuns and debuffs, and unleashes OVERGROWTH every 20 seconds: four random chapter-4 enemies, with a 20% chance for one of them to be a Mossy.\nA chained Mossy heart with seven lashing tentacles. Deals no collision damage.'},
+  {id:'heartverdant',name:'HEART OF VERDANT',hp:'1500 + 10 shields',speed:'0',r:96,dmg:'10 / 12 / 24 / 26 / 32',role:'Boss · Stage 4-10',color:'#3f9f5c',glow:'#2fd36a',skills:'FOUR HOOKS — fires four slow chains one at a time. Each is aimed once at a point near you and anchored to the map edge; the aim locks when the throw starts, so step out of the line. A missed chain reels itself back into the heart, then it throws the next one. A hit deals 12 damage and either reels the heart in or drags you toward it.\nBODY SLAM — after a hook connects, the heart crashes down in a huge area for 24 damage and hurls you away.\nSPORE ORBS — every 15 seconds it spits three spores that chase for 5 seconds, explode on contact (or when time runs out) for 10 damage and poison.\nWALL TETHERS — eight living tentacles, two per wall, that step and re-plant along the arena edges like spider legs; it never walks and only moves by hauling on them.\nCHARGE — every fourth attack, it charges for 5 seconds and gains 10 shields; breaking all 10 cancels the charge, otherwise it blooms a healing ground for 10 seconds that poisons anything standing in it; the heart only heals (3% of max HP per second) while it stays inside that ground.\nVERDANT RUSH - the heart rushes to close the distance whenever you get far from it; it winds up, then rockets in a locked straight line and is immune to all damage while charging. Contact deals 26 damage and roughly knocks both of you apart. If it misses, it slams into the arena wall: the crash knocks you back roughly, still deals 18 damage, and stuns the heart for 3 seconds.\nROOT SLAM — a telegraphed close-range ground slam for 32 damage that stuns for 1 second; from a distance it throws hooks instead.\nMOSS SHELL — 10 shields absorb hits before its HP can drop.\nVERDANT ENRAGE — below 50% HP it turns molten orange, attacks and repositions twice as fast, skitters its tethers wildly across the arena, blooms 5 fresh shields every 10 seconds, becomes immune to stuns and debuffs, and unleashes OVERGROWTH every 20 seconds: four random chapter-4 enemies, with a 20% chance for one of them to be a Mossy.\nA chained Mossy heart with seven lashing tentacles. Deals no collision damage.'},
  {id:'skirmisher',name:'SKIRMISHER',hp:'100',speed:'5.2',r:27,dmg:'8 / shot + poison',role:'Ranged · Stage 4-5',color:'#3f9f5c',glow:'#2fd36a',skills:'VENOM BARRAGE — teleports next to you, winds up, then fires three poisonous bolts in a spread. Each bolt deals 8 damage and poisons you for 2s (5 damage per tick).\nWeaponless Vine Lurker model.'}];
 document.head.insertAdjacentHTML('beforeend','');
 {let d=document.createElement('div');d.className='overlay';d.id='enemyidx';d.style.display='none';d.innerHTML='<div class="panel"><div class="eyebrow">/// threat database</div><h1>ENEMY INDEX</h1><div class="sub" id="eidxSub"></div><div class="selwrap"><div class="selcol" id="eidxList"></div><div class="selinfo wpinfo"><div class="wpleft"><canvas id="eidxPrev" width="240" height="240"></canvas><div class="spname" id="eidxName"></div><div class="sprar" id="eidxRar"></div></div><div class="wpright"><div class="spbox pas"><div class="sptag">STATS</div><div id="eidxStats"></div></div><div class="spbox act"><div class="sptag">THREAT PROFILE</div><div id="eidxMoves"></div></div></div></div></div><button class="btn secondary" id="eidxBack">↩ &nbsp; Back</button></div>';document.body.appendChild(d);$('eidxBack').onclick=menu}
@@ -7724,6 +7777,912 @@ function rangeUpdate(dt){coilUpdate(dt);seekerUpdate(dt);railUpdate(dt);tickMark
 {const _dwuR=drawWeaponUI;drawWeaponUI=function(b){if(equippedWeapon==='coil'||equippedWeapon==='seeker'||equippedWeapon==='rail'){if(equippedSkin!=='projection')drawRangeUI(b);return}return _dwuR.apply(this,arguments)}}
 {const _dweR=drawWeaponEffects;drawWeaponEffects=function(){_dweR.apply(this,arguments);drawRangeFx()}}
 {const _rsR=reset;reset=function(){_rsR.apply(this,arguments);rangeReset()}}
+/* ===== ECLIPSE PENDULUM · end-game melee weapon (end-game clear reward) ===== */
+let eclAim=0,eclTension=0,eclTensionIdle=0,eclTensionHold=0,eclTensionDecayAcc=0,eclSpinDir=1,eclSpinHeld=false,eclArcSeq=0,eclArcs=[],eclFx=[],eclAnchor=null,eclFlash=0,eclHudSig='',eclAmbT=0,eclOrbit=false,eclOrbitA=0,eclOrbitT=0,eclOrbitDmg={},eclOrbitPass={},eclOrbitSfxT=0,eclSwingFlash=0,eclSpinArm=-1,eclSlashStamp=-9,eclBrandQueue=[],eclWaves=[],eclReturns=[],eclOrbitReflectT=0,eclSpinDash=null,eclSpinInvT=0,eclHoldT=0,eclHoldReady=false,eclExhaustT=0,eclExhaustFxT=-9;
+const ECL_ANCHOR_CD=18,ECL_ARC_CD=1,ECL_ORBIT_CD=10,ECL_ARC_SWEEP=2.15,ECL_DMG=16,ECL_HUB=26,ECL_BLADE=80,ECL_TETHER_MAX=320,ECL_TETHER_MIN=80,ECL_TETHER_MAXLEN=310,ECL_TETHER_TIME=5,ECL_SHEAR_DMG=6,ECL_SHEAR_INT=.42,ECL_REEL_DMG=24,ECL_ECLIPSE_DMG=48,ECL_GLINT_ON=.2,ECL_GLINT_GAP=.7,ECL_GLINT_FIRST=.55;
+const ECL_ORBIT_DPS=5,ECL_ORBIT_MIN=6.2,ECL_ORBIT_MAX=12.5,ECL_ORBIT_ACCEL=5.5,ECL_ORBIT_HOLD=.16;
+const ECL_SPIN_LOCK=340,ECL_SPIN_DASH_SPEED=560,ECL_SPIN_OVERSHOOT=72,ECL_SPIN_PASS_DMG=10,ECL_SPIN_HOLD=1.5;
+const ECL_EXHAUST_TIME=10,ECL_EXHAUST_MULT=1.25;
+const ECL_BRAND_T=4,ECL_BRAND_AMP=1.15,ECL_BRAND_DMG=9,ECL_BRAND_RADIUS=78,ECL_BRAND_PASS=240;
+const ECL_WAVE_DMG=12,ECL_WAVE_RANGE=180,ECL_WAVE_SPEED=820,ECL_WAVE_HALF=22;
+const ECL_RETURN_DMG=14,ECL_RETURN_HALF=22,ECL_RETURN_SPEED=1500;
+function eclCol(){return currentSkin().color}
+function eclGlow(){return currentSkin().glow}
+function eclAcc(){return prismAcc(currentSkin(),equippedSkin)}
+function eclShape(){return skinShape(equippedSkin)}
+function eclRing(){return skinRingStyle(equippedSkin)}
+function eclReach(){return blue.r+ECL_HUB+ECL_BLADE}
+function eclTipMin(){return blue.r+ECL_HUB+ECL_BLADE*(2/3)}
+function eclSfx(kind){
+ if(kind==='arc'){sfx('sword');sfxNoise(.07,.045,1700);sfxVoice(640+Math.min(5,eclTension)*50,.07,'triangle',.04,.002,1280+Math.min(5,eclTension)*100)}
+ else if(kind==='tip'){sfxVoice(1480,.09,'triangle',.055,.001,2220);sfxVoice(2220,.07,'sine',.035,.001,2960);sfxNoise(.04,.035,2600)}
+ else if(kind==='tension'){let n=Math.min(5,eclTension);sfxVoice(520+n*90,.08,'triangle',.045,.002,780+n*130)}
+ else if(kind==='maxTension'){sfx('sunReady');sfxVoice(880,.14,'triangle',.05,.002,1760)}
+ else if(kind==='throw'){sfx('sunWhoosh');sfxNoise(.2,.07,1100);sfxVoice(180,.24,'sawtooth',.055,.006,900)}
+ else if(kind==='anchor'){sfx('sunSlam');sfxNoise(.16,.08,1400);sfxVoice(1240,.12,'triangle',.05,.002,2480)}
+ else if(kind==='tether'){sfxVoice(330,.26,'triangle',.05,.01,660);sfxVoice(660,.2,'sine',.035,.01,990);sfxNoise(.08,.03,1800)}
+ else if(kind==='shear'){sfxVoice(210,.09,'sawtooth',.04,.002,120);sfxNoise(.06,.035,1600)}
+ else if(kind==='glint'){sfxVoice(1760,.14,'triangle',.055,.001,2640);sfxVoice(2640,.12,'sine',.04,.001,3520);sfxVoice(880,.1,'sine',.03,.001,1760)}
+ else if(kind==='reel'){sfx('sunWhoosh');sfxNoise(.2,.09,900);sfxVoice(140,.26,'sawtooth',.07,.004,820);sfxVoice(740,.14,'triangle',.045,.002,370)}
+ else if(kind==='eclipseReel'){sfx('sunImpact');sfx('sunReady');sfxNoise(.3,.12,1500);sfxVoice(110,.5,'sawtooth',.09,.004,55);sfxVoice(880,.28,'triangle',.07,.002,1760);sfxVoice(1320,.24,'sine',.055,.003,2640);sfxVoice(1980,.34,'triangle',.045,.004,990)}
+ else if(kind==='tensionLost'){sfxVoice(240,.22,'sawtooth',.055,.01,90);sfxNoise(.12,.05,600)}
+ else if(kind==='brand'){sfxVoice(980,.1,'triangle',.05,.001,1560);sfxVoice(1470,.14,'sine',.035,.002,2200);sfxNoise(.08,.04,2200)}
+ else if(kind==='wave'){sfx('sunWhoosh');sfxVoice(520,.2,'triangle',.055,.004,1040);sfxVoice(1040,.16,'sine',.035,.004,1680);sfxNoise(.12,.04,1900)}
+ else if(kind==='return'){sfx('sunWhoosh');sfxNoise(.14,.05,1300);sfxVoice(360,.22,'triangle',.055,.006,1340);sfxVoice(1340,.18,'sine',.04,.004,2020)}
+}
+function eclAddTension(n){
+ let before=eclTension;eclTension=clamp(eclTension+n,0,5);eclTensionIdle=0;eclTensionDecayAcc=0;
+ if(eclTension>before){
+  if(eclTension>=5&&before<5){texts.push({x:blue.x,y:blue.y-blue.r-62,text:'MAX TENSION',color:eclAcc(),life:.95});ring(blue.x,blue.y,eclAcc(),blue.r+44,eclRing());burst(blue.x,blue.y,eclAcc(),14,5.5,'ray');eclSfx('maxTension')}
+  else{texts.push({x:blue.x,y:blue.y-blue.r-50,text:'TENSION '+eclTension+'/5',color:eclCol(),life:.6});eclSfx('tension')}
+ }
+}
+function eclWantAngle(){
+ if(mouseAim.active){let mx=mouseAim.x-blue.x,my=mouseAim.y-blue.y;if(Math.hypot(mx,my)>10)return Math.atan2(my,mx)}
+ let t=null,bd=470;for(let e of rangeLiving()){let d=Math.hypot(e.x-blue.x,e.y-blue.y)-e.r;if(d<=bd){bd=d;t=e}}
+ if(t)return Math.atan2(t.y-blue.y,t.x-blue.x);
+ let ix=(keys['ArrowRight']||keys.d?1:0)-(keys['ArrowLeft']||keys.a?1:0),iy=(keys['ArrowDown']||keys.s?1:0)-(keys['ArrowUp']||keys.w?1:0);
+ if(typeof touchMove!=='undefined'&&touchMove){ix=touchMove.x;iy=touchMove.y}
+ if(Math.hypot(ix,iy)>.25)return Math.atan2(iy,ix);
+ if(Math.hypot(blue.vx,blue.vy)>.4)return Math.atan2(blue.vy,blue.vx);
+ return eclAim;
+}
+/* ----- J · Eclipse Arc: tap J for a 120 degree Arc Slash; hold J to set the blade into Eclipse Orbit ----- */
+function eclPrimary(){
+ if(state!=='playing'||equippedWeapon!=='eclipse')return false;
+ if(eclAnchor)return false;
+ if(eclOrbit&&keys.j)return false;
+ if(weaponCd>0)return false;
+ let cd=ECL_ARC_CD;
+ weaponCd=cd;eclSlashStamp=elapsed;
+ let want=eclWantAngle(),delta=Math.atan2(Math.sin(want-eclAim),Math.cos(want-eclAim));
+ let dir;
+ if(Math.abs(delta)>.14)dir=delta>0?1:-1;
+ else dir=eclSpinDir?(-eclSpinDir):(eclArcSeq%2?1:-1);
+ eclSpinDir=dir;
+ let start=eclAim-dir*ECL_ARC_SWEEP*.5;
+ eclArcSeq++;
+ eclArcs.push({id:eclArcSeq,x:blue.x,y:blue.y,start,dir,sweep:ECL_ARC_SWEEP,t:0,dur:Math.max(.19,.3-.022*eclTension),hit:new Set(),gained:false,tips:0,hits:0});
+ eclAim=start+dir*ECL_ARC_SWEEP*.5;
+ eclSwingFlash=1;wFire=1;eclFlash=Math.max(eclFlash,.35);
+ for(let i=0;i<6;i++){let a2=start+dir*(i/5)*ECL_ARC_SWEEP,rr=blue.r+ECL_HUB+8;particles.push({x:blue.x+Math.cos(a2)*rr,y:blue.y+Math.sin(a2)*rr,vx:Math.cos(a2+dir*1.3)*(1.5+Math.random()*2),vy:Math.sin(a2+dir*1.3)*(1.5+Math.random()*2),life:.2+Math.random()*.16,max:.36,size:2+Math.random()*2,color:i%2?eclAcc():eclCol(),shape:eclShape()})}
+ eclSfx('arc');
+ return true;
+}
+/* ----- J held: Eclipse Orbit. The crescent blade orbits the player, sweeping faster and faster; enemies it touches take at most 5 dmg/s in total ----- */
+function eclOrbitStart(){
+ eclOrbit=true;eclOrbitT=0;eclOrbitDmg={};eclOrbitPass={};eclSpinDash=null;
+ eclOrbitA=eclAim;
+ ring(blue.x,blue.y,eclAcc(),blue.r+ECL_HUB+18,eclRing());
+}
+function eclOrbitLockTarget(){
+ let tg=null,best=ECL_SPIN_LOCK+1;
+ for(let e of rangeLiving()){
+  let d=Math.hypot(e.x-blue.x,e.y-blue.y)-e.r;
+  if(d<best){best=d;tg=e}
+ }
+ return tg;
+}
+function eclSpinDashStart(){
+ if(!eclOrbit||eclSpinDash)return false;
+ // auto-lock the nearest enemy in range and spin-dash through it
+ let tg=eclOrbitLockTarget();
+ if(!tg)return false;
+ let dx=tg.x-blue.x,dy=tg.y-blue.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,want=d+ECL_SPIN_OVERSHOOT;
+ let dist=0,pad=blue.r+35;
+ for(let st=10;st<=want;st+=7){
+  let px=blue.x+ux*st,py=blue.y+uy*st;
+  if(px<pad||px>W-pad||py<pad||py>H-pad||(walls.length&&wallHit(px,py,blue.r*.6)))break;
+  dist=st;
+ }
+ if(dist<24)dist=Math.min(want,34);
+ let ex=clamp(blue.x+ux*dist,pad,W-pad),ey=clamp(blue.y+uy*dist,pad,H-pad);
+ eclSpinDash={t:0,dur:Math.max(.14,dist/ECL_SPIN_DASH_SPEED),sx:blue.x,sy:blue.y,ex,ey,ang:Math.atan2(dy,dx),target:tg,hitTarget:false};
+ ring(tg.x,tg.y,eclAcc(),tg.r+34,eclRing());burst(tg.x,tg.y,eclAcc(),10,5,eclShape());
+ texts.push({x:tg.x,y:tg.y-tg.r-34,text:'LOCK ON',color:eclAcc(),life:.6});
+ return true;
+}
+function eclOrbitStop(){
+ if(!eclOrbit)return;
+ eclOrbit=false;eclOrbitDmg={};eclOrbitPass={};eclSpinDash=null;eclHoldReady=false;
+ weaponCd=Math.max(weaponCd,ECL_ORBIT_CD);
+ eclAim=Math.atan2(Math.sin(eclOrbitA),Math.cos(eclOrbitA));
+ eclFlash=Math.max(eclFlash,.25);
+ ring(blue.x,blue.y,eclCol(),eclReach(),eclRing());
+}
+function eclSpinPass(e){
+ if(!e||e.hp<=0)return;
+ let dmg=Math.round(ECL_SPIN_PASS_DMG*(eclBranded(e)?ECL_BRAND_AMP:1))+meleeSkinBonus();
+ damage(e,dmg,e.x,e.y,'ECLIPSE SPIN',eclAcc());
+ needleStun(e,.14);
+ ring(e.x,e.y,eclAcc(),e.r+22,eclRing());burst(e.x,e.y,eclAcc(),7,4.6,eclShape());
+ wFire=1;shake=Math.max(shake,2.2);hitStop=Math.max(hitStop,.008);
+}
+function eclUpdateOrbit(dt){
+ eclOrbitT+=dt;
+ let omega=Math.min(ECL_ORBIT_MAX,ECL_ORBIT_MIN+eclOrbitT*ECL_ORBIT_ACCEL);
+ let prev=eclOrbitA,step=omega*dt,dir=eclSpinDir;
+ eclOrbitA=(eclOrbitA+dir*step)%TAU;
+ // lock-on spin-dash: carry the player through the locked target
+ let dash=eclSpinDash;
+ if(dash){
+  dash.t+=dt;let dk=clamp(dash.t/dash.dur,0,1),de=dk*dk*(3-2*dk);
+  blue.x=clamp(dash.sx+(dash.ex-dash.sx)*de,blue.r+35,W-blue.r-35);
+  blue.y=clamp(dash.sy+(dash.ey-dash.sy)*de,blue.r+35,H-blue.r-35);
+  blue.vx=0;blue.vy=0;blue.dash=0;blue.dashDir=null;
+  if(Math.random()<dt*90)particles.push({x:blue.x+(Math.random()-.5)*26,y:blue.y+(Math.random()-.5)*26,vx:(Math.random()-.5)*2,vy:(Math.random()-.5)*2,life:.2+Math.random()*.2,max:.4,size:2+Math.random()*2.2,color:Math.random()<.5?eclAcc():eclCol(),shape:eclShape()});
+ }
+ let reach=eclReach(),elig=[];
+ for(let e of rangeLiving()){
+  if(e.hp<=0)continue;
+  let dx=e.x-blue.x,dy=e.y-blue.y,dd=Math.hypot(dx,dy);
+  if(dd>reach+e.r*.5||dd<blue.r+8)continue;
+  elig.push(e);
+  // the locked target is always struck once as the spin-dash reaches it
+  if(dash&&e===dash.target&&!dash.hitTarget){dash.hitTarget=true;eclSpinPass(e)}
+  // contact flash when the orbiting arc sweeps across the enemy
+  if(elapsed-(e._eclOrbitPass||-9)>.22){
+   let ea=Math.atan2(dy,dx),rel=((ea-prev)*dir%TAU+TAU)%TAU;
+   if(rel<=step+.03){
+    e._eclOrbitPass=elapsed;
+    ring(e.x,e.y,eclAcc(),e.r+22,eclRing());burst(e.x,e.y,eclCol(),4,3.4,eclShape());
+    needleStun(e,.07);wFire=1;shake=Math.max(shake,1.2);
+    if(dash)eclSpinPass(e);
+    if(elapsed-(eclOrbitSfxT||0)>.12){eclOrbitSfxT=elapsed;eclSfx('arc')}
+   }
+  }
+ }
+ // multihit: every enemy inside the orbit band takes 5 dmg/s in 1-dmg ticks (all of them at once)
+ if(elig.length){
+  eclTensionIdle=0;eclTensionDecayAcc=0;
+  for(let e of elig)e._eclOrbitDmg=(e._eclOrbitDmg||0)+ECL_ORBIT_DPS*dt;
+  for(let e of elig){
+   while((e._eclOrbitDmg||0)>=1){
+    e._eclOrbitDmg-=1;
+    if(e.hp<=0)break;
+    damage(e,1,e.x,e.y,'ECLIPSE ORBIT',eclCol());
+   }
+   if((e._eclOrbitDmg||0)<0)e._eclOrbitDmg=0;
+  }
+ }
+ // the spinning crescent deflects enemy projectiles that enter the orbit band
+ let rr=eclReach()+14,sk=currentSkin();
+ for(let q of enemyShots){
+  if(!q||q.friendly)continue;
+  let qx=q.x-blue.x,qy=q.y-blue.y;
+  if(qx*qx+qy*qy>rr*rr)continue;
+  let d=Math.hypot(qx,qy)||1,nx=qx/d,ny=qy/d,len=Math.hypot(q.vx,q.vy)||1,dot=q.vx*nx+q.vy*ny;
+  q.friendly=true;q.friendlyColor=sk.color;q.friendlyGlow=sk.glow;q.color=sk.color;
+  q.vx=q.vx-2*dot*nx;q.vy=q.vy-2*dot*ny;if(Math.hypot(q.vx,q.vy)<1){q.vx=nx*len;q.vy=ny*len}
+  if(q.label&&/ENEMY|SHOT|LASER|BULLET/i.test(String(q.label)))q.label='REFLECTED';
+  ring(q.x,q.y,eclAcc(),56,eclRing());burst(q.x,q.y,eclAcc(),10,5,eclShape());burst(q.x,q.y,'#ffffff',5,4,'ray');
+  if(elapsed-(eclOrbitReflectT||-9)>.12){
+   eclOrbitReflectT=elapsed;sfx('block');eclSfx('glint');
+   texts.push({x:blue.x,y:blue.y-blue.r-44,text:'REFLECT!',color:eclAcc(),life:.7});
+  }
+ }
+ // the spin-dash ends when the player has passed through; cooldown starts here
+ if(eclSpinDash&&eclSpinDash.t>=eclSpinDash.dur){
+  eclSpinDash=null;
+  ring(blue.x,blue.y,eclAcc(),eclReach(),eclRing());burst(blue.x,blue.y,eclAcc(),20,8,eclShape());burst(blue.x,blue.y,'#ffffff',8,5,'ray');
+  eclSfx('reel');shake=Math.max(shake,7);eclFlash=Math.max(eclFlash,.6);
+  eclOrbitStop();
+ }
+}
+function eclArcHitEnemy(a,e,dd){
+ a.hit.add(e);a.hits++;
+ let tip=dd>=eclTipMin(),wasB=eclBranded(e);
+ let dmg=Math.round(ECL_DMG*(tip?1.5:.75))+meleeSkinBonus();
+ if(wasB)dmg=Math.round(dmg*ECL_BRAND_AMP);
+ let col=tip?eclAcc():eclCol();
+ damage(e,dmg,e.x,e.y,tip?'ECLIPSE TIP':'ECLIPSE SLASH',col);
+ if(tip){
+  a.tips++;eclSfx('tip');
+  texts.push({x:e.x,y:e.y-e.r-30,text:'TIP x1.5',color:eclAcc(),life:.7});
+  ring(e.x,e.y,eclAcc(),66,eclRing());burst(e.x,e.y,'#ffffff',8,5.2,'ray');burst(e.x,e.y,eclAcc(),10,5.6,eclShape());
+  if(e.type||e.berserker||e.heavy||e.r>=38){
+   eclTensionIdle=0;eclTensionHold=Math.max(eclTensionHold,1.4);
+   particles.push({x:e.x,y:e.y-e.r-8,vx:0,vy:-1.2,life:.5,max:.5,size:3,color:eclAcc(),shape:'ray'});
+  }
+  // killing a branded enemy with a tip hit releases a Crescent Wave in the hit direction
+  if(e.hp<=0&&wasB)eclWaveSpawn(a.x,a.y,Math.atan2(e.y-a.y,e.x-a.x));
+  eclBrandApply(e);
+ }else{
+  ring(e.x,e.y,eclCol(),44,eclRing());burst(e.x,e.y,eclCol(),7,4.2,eclShape());
+  // a non-tip Arc Slash on a branded enemy detonates the brand
+  if(wasB)eclBrandDetonate(e);
+ }
+ if(!a.gained){a.gained=true;eclAddTension(1)}
+ wFire=1;
+}
+function eclUpdateArcs(dt){
+ for(let a of eclArcs){
+  a.t+=dt;let k=clamp(a.t/a.dur,0,1),ease=1-Math.pow(1-k,2.3),covered=a.sweep*ease;
+  for(let e of rangeLiving()){
+   if(a.hit.has(e))continue;
+   let dx=e.x-a.x,dy=e.y-a.y,dd=Math.hypot(dx,dy)||.001;
+   if(dd>eclReach()+e.r*.5)continue;
+   if(dd<blue.r+8-Math.max(0,e.r*.4))continue;
+   let ang=Math.atan2(dy,dx),d=((ang-a.start+Math.PI)%TAU+TAU)%TAU-Math.PI;
+   if(a.dir>0){if(d>covered+1e-4||d<-covered-1e-4)continue;}
+   else{if(d>1e-4||d<-covered-1e-4)continue;}
+   eclArcHitEnemy(a,e,dd);
+  }
+  if(k<1&&Math.random()<dt*46){
+   let lead=a.start+a.dir*covered,rr=eclReach()*(.62+Math.random()*.4),pa=lead+a.dir*1.2;
+   particles.push({x:a.x+Math.cos(lead)*rr,y:a.y+Math.sin(lead)*rr,vx:Math.cos(pa)*(1+Math.random()*2.2),vy:Math.sin(pa)*(1+Math.random()*2.2),life:.22+Math.random()*.2,max:.42,size:1.8+Math.random()*2.2,color:Math.random()<.5?eclAcc():eclCol(),shape:eclShape()});
+  }
+ }
+ eclArcs=eclArcs.filter(a=>a.t<a.dur+.16);
+}
+/* ----- Passive · Eclipse Brand: tip hits brand enemies. Branded foes take +15% from Arc Slash / Tether Shear / Reels and detonate on death or a following Arc Slash or Reel hit, passing the brand to the nearest enemy. Killing a branded enemy with a tip hit releases a Crescent Wave. ----- */
+function eclBranded(e){return !!(e&&e._eclBrand&&e._eclBrand>elapsed)}
+function eclBrandApply(e){
+ if(!e||!(e.isEnemy&&e.hp>0)||e.shadowAlly)return;
+ if(eclBranded(e)){e._eclBrand=elapsed+ECL_BRAND_T;return}
+ e._eclBrand=elapsed+ECL_BRAND_T;
+ ring(e.x,e.y,eclAcc(),e.r+30,eclRing());burst(e.x,e.y,eclAcc(),10,5,eclShape());
+ texts.push({x:e.x,y:e.y-e.r-34,text:'ECLIPSE BRAND',color:eclAcc(),life:.75});
+ eclSfx('brand');
+}
+function eclBrandDetonate(src){
+ if(!src)return;
+ let bx=src.x,by=src.y,acc=eclAcc(),col=eclCol(),rs=eclRing(),shape=eclShape();
+ delete src._eclBrand;
+ eclFx.push({kind:'brand',x:bx,y:by,life:.46,max:.46,seed:Math.random()*99});
+ ring(bx,by,acc,ECL_BRAND_RADIUS,rs);ring(bx,by,'#ffffff',ECL_BRAND_RADIUS*.55,rs);
+ burst(bx,by,acc,16,6.6,shape);burst(bx,by,'#ffffff',7,4.6,'ray');
+ shake=Math.max(shake,4.5);hitStop=Math.max(hitStop,.015);eclSfx('brand');
+ for(let e of rangeLiving()){
+  if(e===src)continue;
+  let dd=Math.hypot(e.x-bx,e.y-by);
+  if(dd>ECL_BRAND_RADIUS+e.r*.5)continue;
+  let bd=Math.round(ECL_BRAND_DMG*(eclBranded(e)?ECL_BRAND_AMP:1));
+  damage(e,bd,e.x,e.y,'ECLIPSE BRAND',acc);
+  needleStun(e,.22);
+  burst(e.x,e.y,acc,8,4.6,shape);ring(e.x,e.y,acc,42,rs);
+ }
+ // pass the brand to the nearest unbranded enemy in range
+ let best=ECL_BRAND_PASS,tg=null;
+ for(let e of rangeLiving()){
+  if(e===src||eclBranded(e))continue;
+  let dd=Math.hypot(e.x-bx,e.y-by)-e.r*.5;
+  if(dd<=best){best=dd;tg=e}
+ }
+ if(tg){eclBrandApply(tg);texts.push({x:tg.x,y:tg.y-tg.r-52,text:'BRAND PASSED',color:acc,life:.7})}
+ eclAddTension(1);
+}
+/* ----- Passive · Nightfall Return: when any Reel ends, the crescent flies back along the reel line to the player, damaging and staggering everything it passes. Eclipse Reel returns with double the hitbox and brands every enemy it passes. ----- */
+function eclReturnSpawn(a){
+ let dx=a.toX-a.fromX,dy=a.toY-a.fromY,len=Math.hypot(dx,dy);
+ if(len<8)return;
+ eclReturns.push({x1:a.fromX,y1:a.fromY,x2:a.toX,y2:a.toY,t:0,dur:Math.max(.16,len/ECL_RETURN_SPEED),prevK:0,hit:new Set(),perfect:!!a.perfect,auto:!!a.auto,half:a.perfect?ECL_RETURN_HALF*2:ECL_RETURN_HALF,seed:Math.random()*99});
+ eclSfx('return');
+}
+function eclSegDist(px,py,ax,ay,bx,by){
+ let dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy;
+ let u=l2>0?clamp(((px-ax)*dx+(py-ay)*dy)/l2,0,1):0;
+ return Math.hypot(px-(ax+dx*u),py-(ay+dy*u));
+}
+function eclUpdateReturns(dt){
+ for(let r of eclReturns){
+  r.t+=dt;let k=clamp(r.t/r.dur,0,1);
+  let dx=r.x2-r.x1,dy=r.y2-r.y1;
+  let ax=r.x1+dx*r.prevK,ay=r.y1+dy*r.prevK,nx=r.x1+dx*k,ny=r.y1+dy*k;
+  for(let e of rangeLiving()){
+   if(r.hit.has(e))continue;
+   if(eclSegDist(e.x,e.y,ax,ay,nx,ny)>e.r+r.half)continue;
+   r.hit.add(e);
+   let dmg=Math.round(ECL_RETURN_DMG*(eclBranded(e)?ECL_BRAND_AMP:1))+meleeSkinBonus();
+   let boss=e.type||e.berserker||e.heavy||e.r>=38;
+   damage(e,dmg,e.x,e.y,'NIGHTFALL RETURN',r.perfect?eclAcc():eclCol());
+   needleStun(e,boss?.4:.3);
+   ring(e.x,e.y,r.perfect?eclAcc():eclCol(),r.perfect?72:54,eclRing());
+   burst(e.x,e.y,eclCol(),r.perfect?12:8,5.6,r.perfect?'ray':eclShape());
+   if(r.perfect)eclBrandApply(e);
+   wFire=1;shake=Math.max(shake,r.perfect?5:3);hitStop=Math.max(hitStop,.012);
+  }
+  r.prevK=k;
+  if(Math.random()<dt*60){
+   let hx=r.x1+dx*k,hy=r.y1+dy*k;
+   particles.push({x:hx+(Math.random()-.5)*18,y:hy+(Math.random()-.5)*18,vx:(Math.random()-.5)*2,vy:(Math.random()-.5)*2,life:.22+Math.random()*.16,max:.4,size:2+Math.random()*2,color:Math.random()<.5?eclAcc():eclCol(),shape:eclShape()});
+  }
+ }
+ eclReturns=eclReturns.filter(r=>r.t<r.dur+.06);
+}
+/* ----- Eclipse Crescent Wave: released when a branded enemy is killed by a tip hit; pierces everything along its path ----- */
+function eclWaveSpawn(x,y,ang){
+ eclWaves.push({x,y,ang,dist:0,hit:new Set(),seed:Math.random()*99});
+ ring(x,y,eclAcc(),54,eclRing());burst(x,y,eclAcc(),10,5,eclShape());
+ texts.push({x,y:y-44,text:'CRESCENT WAVE',color:eclAcc(),life:.8});
+ eclSfx('wave');
+}
+function eclUpdateWaves(dt){
+ for(let w of eclWaves){
+  let ux=Math.cos(w.ang),uy=Math.sin(w.ang),step=ECL_WAVE_SPEED*dt;
+  let ax=w.x+ux*w.dist,ay=w.y+uy*w.dist,nx=ax+ux*step,ny=ay+uy*step;
+  for(let e of rangeLiving()){
+   if(w.hit.has(e))continue;
+   if(eclSegDist(e.x,e.y,ax,ay,nx,ny)>e.r+ECL_WAVE_HALF)continue;
+   w.hit.add(e);
+   let dmg=Math.round(ECL_WAVE_DMG*(eclBranded(e)?ECL_BRAND_AMP:1))+meleeSkinBonus();
+   let boss=e.type||e.berserker||e.heavy||e.r>=38;
+   damage(e,dmg,e.x,e.y,'ECLIPSE WAVE',eclAcc());
+   needleStun(e,boss?.26:.34);
+   ring(e.x,e.y,eclAcc(),56,eclRing());burst(e.x,e.y,eclAcc(),9,5,eclShape());burst(e.x,e.y,'#ffffff',5,4,'ray');
+   wFire=1;shake=Math.max(shake,2.6);
+  }
+  w.dist+=step;
+ }
+ eclWaves=eclWaves.filter(w=>w.dist<ECL_WAVE_RANGE);
+}
+/* ----- K · Pendulum Anchor (throw -> tether -> Reel / Eclipse Reel) ----- */
+function eclAnchorCast(){
+ if(state!=='playing'||equippedWeapon!=='eclipse')return;
+ if(eclAnchor){if(eclAnchor.phase==='tether')eclReel(eclAnchor.glintOn>0,false);return}
+ if(skillCd>0)return;
+ let ang=mouseAim.active?eclWantAngle():eclAim;
+ eclAim=ang;
+ let maxD=ECL_TETHER_MAX,dist=maxD;
+ for(let s=14;s<=maxD;s+=7){
+  let px=blue.x+Math.cos(ang)*s,py=blue.y+Math.sin(ang)*s;
+  if(px<36||px>W-36||py<36||py>H-36||(walls.length&&wallHit(px,py,15))){dist=s-10;break}
+ }
+ dist=Math.max(72,dist);
+ let tx=clamp(blue.x+Math.cos(ang)*dist,36,W-36),ty=clamp(blue.y+Math.sin(ang)*dist,36,H-36);
+ eclAnchor={phase:'throw',sx:blue.x,sy:blue.y,x:tx,y:ty,ang,t:0,dur:Math.max(.13,dist/1700),len:dist,orbit:Math.atan2(blue.y-ty,blue.x-tx),orbitT:Math.atan2(blue.y-ty,blue.x-tx),lenT:clamp(Math.hypot(blue.x-tx,blue.y-ty),ECL_TETHER_MIN,ECL_TETHER_MAXLEN),tetherT:0,glintIn:ECL_GLINT_FIRST,glintOn:0,gcount:0,shearT:ECL_SHEAR_INT*.45,spin:0,reelT:0,reelDur:0,fromX:0,fromY:0,toX:0,toY:0,perfect:false,auto:false};
+ wSkill=1;wFire=1;eclFlash=Math.max(eclFlash,.6);eclSwingFlash=1;
+ texts.push({x:blue.x,y:blue.y-blue.r-54,text:'PENDULUM ANCHOR',color:eclCol(),life:.95});
+ ring(blue.x,blue.y,eclCol(),64,eclRing());burst(blue.x,blue.y,eclAcc(),14,6.5,eclShape());
+ eclSfx('throw');
+}
+function eclReel(perfect,auto){
+ let a=eclAnchor;if(!a||a.phase!=='tether')return;
+ let hadT=eclTension;
+ a.phase='reeling';a.reelT=0;a.reelDur=perfect?.32:.22;a.perfect=!!perfect;a.auto=!!auto;
+ a.fromX=blue.x;a.fromY=blue.y;
+ let dx=a.x-a.fromX,dy=a.y-a.fromY,d=Math.hypot(dx,dy)||1;
+ let stop=Math.min(d,blue.r+30);
+ a.toX=clamp(a.x-dx/d*stop,blue.r+35,W-blue.r-35);a.toY=clamp(a.y-dy/d*stop,blue.r+35,H-blue.r-35);
+ skillCd=ECL_ANCHOR_CD;
+ let half=perfect?54:27,dmg=(perfect?ECL_ECLIPSE_DMG:ECL_REEL_DMG)+meleeSkinBonus();
+ for(let e of rangeLiving()){
+  if(e.hp<=0)continue;
+  let ex=e.x-a.fromX,ey=e.y-a.fromY,u=clamp((ex*dx+ey*dy)/(d*d),0,1.06);
+  let cx=a.fromX+dx*u,cy=a.fromY+dy*u,dd=Math.hypot(e.x-cx,e.y-cy);
+  if(dd<=e.r+half){
+   let wasB=eclBranded(e),rd=wasB?Math.round(dmg*ECL_BRAND_AMP):dmg;
+   damage(e,rd,e.x,e.y,perfect?'ECLIPSE REEL':'PENDULUM REEL',perfect?eclAcc():eclCol());
+   needleStun(e,perfect?.55:.28);
+   ring(e.x,e.y,perfect?eclAcc():eclCol(),perfect?96:62,eclRing());
+   burst(e.x,e.y,eclCol(),perfect?18:10,perfect?8:5.6,eclShape());
+   if(perfect)burst(e.x,e.y,'#ffffff',8,5,'ray');
+   // Eclipse Reel brands every enemy it passes; a plain Reel detonates any brand it hits
+   if(perfect)eclBrandApply(e);
+   else if(wasB)eclBrandDetonate(e);
+  }
+ }
+ eclFx.push({kind:'reel',x1:a.fromX,y1:a.fromY,x2:a.x,y2:a.y,life:perfect?.6:.42,max:perfect?.6:.42,perfect:!!perfect,auto:!!auto,seed:Math.random()*99});
+ eclFlash=1;eclSwingFlash=1;wSkill=1;wFire=1;
+ shake=Math.max(shake,perfect?14:8);hitStop=Math.max(hitStop,perfect?.08:.035);
+ if(perfect){
+  texts.push({x:a.x,y:a.y-56,text:'ECLIPSE REEL',color:eclAcc(),life:1.3});
+  ring(a.x,a.y,eclAcc(),150,eclRing());ring(a.x,a.y,eclCol(),112,eclRing());ring(a.x,a.y,'#ffffff',80,eclRing());
+  burst(a.x,a.y,eclAcc(),24,10,eclShape());burst(a.x,a.y,'#ffffff',12,7.5,'ray');burst(blue.x,blue.y,eclCol(),14,7,eclShape());
+  eclSfx('eclipseReel');
+ }else{
+  texts.push({x:a.x,y:a.y-48,text:auto?'AUTO REEL':'PENDULUM REEL',color:eclCol(),life:.95});
+  ring(a.x,a.y,eclCol(),100,eclRing());ring(a.x,a.y,eclAcc(),64,eclRing());
+  burst(a.x,a.y,eclCol(),14,7,eclShape());
+  eclSfx('reel');
+  if(hadT>0)texts.push({x:blue.x,y:blue.y-blue.r-46,text:'TENSION LOST',color:'#ff8fa6',life:.9});
+  eclTension=0;eclTensionIdle=0;eclTensionDecayAcc=0;eclSfx('tensionLost');
+ }
+}
+function eclUpdateAnchor(dt){
+ let a=eclAnchor;if(!a)return;
+ if(a.phase==='throw'){
+  a.t+=dt;let k=clamp(a.t/a.dur,0,1),ease=1-Math.pow(1-k,2.2);
+  let px=a.sx+(a.x-a.sx)*ease,py=a.sy+(a.y-a.sy)*ease;
+  if(Math.random()<dt*70)particles.push({x:px+(Math.random()-.5)*8,y:py+(Math.random()-.5)*8,vx:(Math.random()-.5)*1.6,vy:(Math.random()-.5)*1.6,life:.24+Math.random()*.18,max:.42,size:2+Math.random()*2,color:Math.random()<.5?eclAcc():eclCol(),shape:eclShape()});
+  if(k>=1){
+   a.phase='tether';a.tetherT=0;a.glintIn=ECL_GLINT_FIRST;a.glintOn=0;a.gcount=0;a.shearT=ECL_SHEAR_INT*.45;a.spin=0;
+   let ddx=blue.x-a.x,ddy=blue.y-a.y;a.orbit=Math.atan2(ddy,ddx);a.orbitT=a.orbit;a.len=clamp(Math.hypot(ddx,ddy),ECL_TETHER_MIN,ECL_TETHER_MAXLEN);a.lenT=a.len;
+   ring(a.x,a.y,eclCol(),112,eclRing());ring(a.x,a.y,eclAcc(),72,eclRing());burst(a.x,a.y,eclCol(),16,7,eclShape());burst(a.x,a.y,eclAcc(),10,5,'ray');
+   shake=Math.max(shake,6);hitStop=Math.max(hitStop,.03);eclFlash=1;eclSfx('anchor');eclSfx('tether');
+   texts.push({x:a.x,y:a.y-36,text:'TETHERED',color:eclAcc(),life:.85});
+  }
+  return;
+ }
+ if(a.phase==='tether'){
+  a.tetherT+=dt;a.spin+=dt;
+  // glint window: 0.2s flash every 0.9s
+  if(a.glintOn>0){a.glintOn-=dt;if(a.glintOn<=0){a.glintOn=0;a.glintIn=ECL_GLINT_GAP}}
+  else{a.glintIn-=dt;if(a.glintIn<=0){
+   a.glintOn=ECL_GLINT_ON;a.glintIn=ECL_GLINT_GAP;a.gcount=(a.gcount||0)+1;
+   ring(a.x,a.y,'#ffffff',86,eclRing());ring(a.x,a.y,eclAcc(),62,eclRing());burst(a.x,a.y,'#ffffff',12,6.5,'ray');burst(a.x,a.y,eclAcc(),10,5.5,eclShape());
+   texts.push({x:a.x,y:a.y-40,text:'GLINT!',color:'#ffffff',life:.55});eclSfx('glint');
+  }}
+  // A/D orbits the anchor, W/S changes tether length
+  let kx=(keys['ArrowRight']||keys.d?1:0)-(keys['ArrowLeft']||keys.a?1:0),ky=(keys['ArrowDown']||keys.s?1:0)-(keys['ArrowUp']||keys.w?1:0);
+  if(typeof touchMove!=='undefined'&&touchMove){kx=touchMove.x;ky=touchMove.y}
+  a.orbitT+=kx*2.45*dt;a.lenT=clamp(a.lenT-ky*165*dt,ECL_TETHER_MIN,ECL_TETHER_MAXLEN);
+  a.orbit+=(a.orbitT-a.orbit)*Math.min(1,dt*18);a.len+=(a.lenT-a.len)*Math.min(1,dt*14);
+  let px=a.x+Math.cos(a.orbit)*a.len,py=a.y+Math.sin(a.orbit)*a.len;
+  blue.x=clamp(px,blue.r+35,W-blue.r-35);blue.y=clamp(py,blue.r+35,H-blue.r-35);
+  let tang=kx*2.45*a.len;
+  blue.vx=-Math.sin(a.orbit)*tang;blue.vy=Math.cos(a.orbit)*tang;
+  blue.dash=0;blue.dashDir=null;
+  // Tether Shear ticks: damage + rapid stagger along the tether line
+  a.shearT+=dt;
+  if(a.shearT>=ECL_SHEAR_INT){
+   a.shearT-=ECL_SHEAR_INT;
+   let dx=blue.x-a.x,dy=blue.y-a.y,d2=Math.hypot(dx,dy)||1,any=false;
+   for(let e of rangeLiving()){
+    let ex=e.x-a.x,ey=e.y-a.y,u=clamp((ex*dx+ey*dy)/(d2*d2),0,1);
+    let cx=a.x+dx*u,cy=a.y+dy*u,dd=Math.hypot(e.x-cx,e.y-cy);
+    if(dd<=e.r+24){
+     any=true;
+     damage(e,Math.round((ECL_SHEAR_DMG+meleeSkinBonus())*(eclBranded(e)?ECL_BRAND_AMP:1)),e.x,e.y,'TETHER SHEAR',eclAcc());
+     let boss=e.type||e.berserker||e.heavy||e.r>=38;
+     needleStun(e,boss?.34:.17);
+     burst(e.x,e.y,eclAcc(),5,3.4,eclShape());ring(e.x,e.y,eclAcc(),34+dd*.6,eclRing());
+    }
+   }
+   eclFx.push({kind:'shear',x1:a.x,y1:a.y,x2:blue.x,y2:blue.y,life:.26,max:.26,hit:any});
+   if(any){wFire=1;hitStop=Math.max(hitStop,.018);shake=Math.max(shake,2.6);eclSfx('shear')}
+  }
+  if(a.tetherT>=ECL_TETHER_TIME)eclReel(false,true);
+  return;
+ }
+ if(a.phase==='reeling'){
+  a.reelT+=dt;let k=clamp(a.reelT/a.reelDur,0,1),ease=1-Math.pow(1-k,3);
+  blue.x=clamp(a.fromX+(a.toX-a.fromX)*ease,blue.r+35,W-blue.r-35);blue.y=clamp(a.fromY+(a.toY-a.fromY)*ease,blue.r+35,H-blue.r-35);
+  blue.vx=0;blue.vy=0;blue.dash=0;blue.dashDir=null;
+  if(k>=1){
+   let fx=a.toX,fy=a.toY,perf=a.perfect;
+   eclAnchor=null;
+   ring(fx,fy,perf?eclAcc():eclCol(),perf?96:58,eclRing());burst(fx,fy,perf?eclAcc():eclCol(),perf?14:8,perf?6:4,eclShape());
+   eclReturnSpawn(a);
+   // Pendulum Anchor ends: invincibility drops and the backlash exposes you (+25% damage taken for 10s)
+   eclExhaustT=ECL_EXHAUST_TIME;eclExhaustFxT=-9;
+   ring(blue.x,blue.y,'#ff6b6b',blue.r+46,eclRing());ring(blue.x,blue.y,'#ffd0a8',blue.r+28,'plain');
+   burst(blue.x,blue.y,'#ff8fa6',12,5.5,eclShape());
+   texts.push({x:blue.x,y:blue.y-blue.r-58,text:'EXPOSED · +25% DMG TAKEN',color:'#ff8fa6',life:1.5});
+   eclSfx('tensionLost');
+  }
+ }
+}
+function eclUpdate(dt){
+ if(eclFlash>0)eclFlash=Math.max(0,eclFlash-dt);
+ if(eclSwingFlash>0)eclSwingFlash=Math.max(0,eclSwingFlash-dt*4.5);
+ if(equippedWeapon!=='eclipse'){if(eclAnchor||eclArcs.length||eclOrbit||eclExhaustT>0)eclReset();return}
+ if(eclExhaustT>0){eclExhaustT=Math.max(0,eclExhaustT-dt);if(eclExhaustT===0)texts.push({x:blue.x,y:blue.y-blue.r-46,text:'EXPOSURE ENDED',color:'#8fa8c8',life:.7})}
+ // blade angle follows aim with inertia: slow turn rate, slower while orbiting (slowest during the anchor)
+ let want=eclWantAngle(),diff=Math.atan2(Math.sin(want-eclAim),Math.cos(want-eclAim));
+ let anchoring=!!eclAnchor,jHeld=!!keys.j&&!anchoring;
+ let rate=anchoring?.7:(jHeld?.9:5.0);
+ eclAim+=clamp(diff,-rate*dt,rate*dt);
+ // J: a fresh press fires the Arc Slash; holding starts Eclipse Orbit and keeps the arc spinning as usual;
+ // releasing after holding for at least ECL_SPIN_HOLD seconds launches the auto-lock spin-dash through the target
+ if(jHeld){
+  if(!eclSpinHeld){ // fresh press: slash if J is off cooldown; arm the orbit only if this press actually slashed (keydown may have already fired eclPrimary a frame earlier)
+   eclHoldT=0;eclHoldReady=false;
+   if(weaponCd<=0&&!eclSpinDash){eclPrimary();eclSpinArm=0}
+   else if(eclSpinDash)eclSpinArm=-1;
+   else if(elapsed-(eclSlashStamp||-9)<.12)eclSpinArm=0;
+   else eclSpinArm=-1;
+  }
+  eclHoldT+=dt;
+  if(!eclOrbit&&eclSpinArm>=0){
+   eclSpinArm+=dt;
+   if(eclSpinArm>=ECL_ORBIT_HOLD){eclOrbitStart();eclSpinArm=-1}
+  }
+  if(eclOrbit){
+   if(!eclSpinDash&&!eclHoldReady&&eclHoldT>=ECL_SPIN_HOLD){
+    eclHoldReady=true;
+    ring(blue.x,blue.y,eclAcc(),eclReach(),eclRing());burst(blue.x,blue.y,eclAcc(),10,5,eclShape());
+    texts.push({x:blue.x,y:blue.y-blue.r-44,text:'RELEASE TO SPIN-DASH',color:eclAcc(),life:.85});
+    eclSfx('glint');
+   }
+   eclUpdateOrbit(dt);
+  }
+ }else{
+  if(eclOrbit&&!eclSpinDash){
+   // release before 1.5s just ends the spin; release after 1.5s locks on and dashes through the target
+   if(eclHoldT>=ECL_SPIN_HOLD&&eclSpinDashStart()){ /* spin-dash carries through; orbit stops when it finishes */ }
+   else eclOrbitStop();
+  }
+  if(eclOrbit)eclUpdateOrbit(dt);
+  eclSpinArm=-1;eclHoldT=0;eclHoldReady=false;
+ }
+ eclSpinHeld=jHeld;
+ // tension decay when idle (paused while orbiting enemies)
+ if(eclTensionHold>0){eclTensionHold=Math.max(0,eclTensionHold-dt);eclTensionIdle=0}
+ else if(eclTension>0&&!eclOrbit){
+  eclTensionIdle+=dt;
+  if(eclTensionIdle>2.1){
+   eclTensionDecayAcc+=dt;
+   if(eclTensionDecayAcc>=.58){eclTensionDecayAcc-=.58;eclTension=Math.max(0,eclTension-1);if(eclTension<=0)texts.push({x:blue.x,y:blue.y-blue.r-46,text:'TENSION FADED',color:'#8fa8c8',life:.65})}
+  }
+ }
+ // Eclipse Brand: detonate brands on enemies that just died (queued by the damage hook), expire old brands
+ if(eclBrandQueue.length){
+  let guard=0;
+  while(eclBrandQueue.length&&guard++<32){
+   let be=eclBrandQueue.shift();
+   if(be&&eclBranded(be))eclBrandDetonate(be);
+   else if(be)delete be._eclBrand;
+  }
+ }
+ for(let e of enemies){if(e&&e._eclBrand&&e._eclBrand<=elapsed)delete e._eclBrand}
+ eclUpdateArcs(dt);
+ eclUpdateWaves(dt);
+ eclUpdateReturns(dt);
+ if(eclAnchor)eclUpdateAnchor(dt);
+ for(let f of eclFx)f.life-=dt;eclFx=eclFx.filter(f=>f.life>0);
+ // ambient sparks: tension motes around the orb / drifting along the tether
+ eclAmbT-=dt;
+ if(eclAmbT<=0){
+  eclAmbT=.06;
+  if(eclTension>0&&!eclAnchor&&Math.random()<.3+eclTension*.1){
+   let a=elapsed*(1.2+eclTension*.35)+eclTension,rr=blue.r+22;
+   particles.push({x:blue.x+Math.cos(a)*rr,y:blue.y+Math.sin(a)*rr,vx:Math.cos(a+1.5)*1.4,vy:Math.sin(a+1.5)*1.4-.5,life:.3+Math.random()*.2,max:.5,size:2+Math.random()*1.8,color:Math.random()<.5?eclAcc():eclCol(),shape:eclShape()});
+  }
+  if(eclAnchor&&eclAnchor.phase==='tether'&&Math.random()<.55){
+   let u=Math.random();
+   particles.push({x:eclAnchor.x+(blue.x-eclAnchor.x)*u+(Math.random()-.5)*10,y:eclAnchor.y+(blue.y-eclAnchor.y)*u+(Math.random()-.5)*10,vx:(Math.random()-.3)*1.6,vy:-Math.random()*1.4,life:.26+Math.random()*.2,max:.46,size:1.8+Math.random()*2,color:Math.random()<.5?eclAcc():eclCol(),shape:eclShape()});
+  }
+ }
+ // refresh HUD only when displayed state changes
+ let sig=eclTension+'|'+(eclAnchor?eclAnchor.phase:'-')+'|'+(eclAnchor&&eclAnchor.glintOn>0?'G':'')+'|'+(eclOrbit?'O':'')+'|'+(eclSpinHeld?'J':'')+'|'+Math.ceil(weaponCd*10)+'|'+Math.ceil(skillCd*10)+'|'+(eclAnchor?Math.ceil(Math.max(0,ECL_TETHER_TIME-eclAnchor.tetherT)*5):'');
+ if(sig!==eclHudSig){eclHudSig=sig;if(typeof updateHud==='function')updateHud()}
+}
+function eclReset(){eclAim=0;eclTension=0;eclTensionIdle=0;eclTensionHold=0;eclTensionDecayAcc=0;eclSpinDir=1;eclSpinHeld=false;eclArcSeq=0;eclArcs.length=0;eclFx.length=0;eclAnchor=null;eclFlash=0;eclSwingFlash=0;eclHudSig='';eclAmbT=0;eclOrbit=false;eclOrbitA=0;eclOrbitT=0;eclOrbitDmg={};eclOrbitPass={};eclOrbitSfxT=0;eclSpinArm=-1;eclSlashStamp=-9;eclBrandQueue.length=0;eclWaves.length=0;eclReturns.length=0;eclOrbitReflectT=0;eclSpinDash=null;eclSpinInvT=0;eclHoldT=0;eclHoldReady=false;eclExhaustT=0;eclExhaustFxT=-9;if(typeof enemies!=='undefined')for(let e of enemies){if(e){if(e._eclBrand)delete e._eclBrand;if(e._eclOrbitDmg)delete e._eclOrbitDmg;if(e._eclOrbitPass)delete e._eclOrbitPass}}}
+/* ----- Crescent blade shape (hub at 0,0; points +x; length B) ----- */
+function drawEclipseBladeShape(g,B,col,acc,glow,t,flash){
+ g.save();g.shadowBlur=22;g.shadowColor=glow;
+ let grd=g.createLinearGradient(0,0,B,0);grd.addColorStop(0,col);grd.addColorStop(.55,acc);grd.addColorStop(1,'#ffffff');
+ let c1=B*.4,R1=B*.6,a1=2.25,c2=B*.275,R2=B*.5125,a2=2.1;
+ g.beginPath();g.arc(c1,0,R1,-a1,a1,false);g.arc(c2,0,R2,a2,-a2,true);g.closePath();
+ g.fillStyle=grd;g.fill();
+ if(flash){g.fillStyle='#ffffff';g.globalAlpha=Math.min(1,flash);g.fill();g.globalAlpha=1}
+ g.strokeStyle=acc;g.lineWidth=1.7;g.stroke();
+ g.beginPath();g.arc(c1,0,R1-1.7,-a1*.82,a1*.82,false);g.strokeStyle='#ffffff';g.lineWidth=1.4;g.globalAlpha=.85;g.shadowBlur=10;g.shadowColor='#ffffff';g.stroke();
+ g.globalAlpha=.7;g.strokeStyle=acc;g.lineWidth=1.2;g.shadowBlur=10;g.shadowColor=glow;g.beginPath();g.arc(c2,0,R2+2.2,-a2*.72,a2*.72,false);g.stroke();
+ g.restore();
+}
+/* ----- Held weapon: orbiting crescent scythe-blade on an energy tether, skin-adaptive ----- */
+function drawEclipseModel(g,x,y,aim,sk,t,R,st){
+ st=st||{};let L=rangeLook(sk),col=L.col,glow=L.glow,acc=L.acc,k=L.k;
+ let hubR=R+ECL_HUB,spin=st.spin||0,tension=clamp(st.tension||0,0,5),wF=clamp(st.wFire||0,0,1),rec=st.rec||0;
+ g.save();g.translate(x,y);g.rotate(aim);g.lineCap='round';g.lineJoin='round';
+ let hx=hubR-rec*.45;
+ // energy tether from orb to hub
+ let tg=g.createLinearGradient(R,0,hx+4,0);tg.addColorStop(0,col);tg.addColorStop(.55,acc);tg.addColorStop(1,'#ffffff');
+ g.save();g.shadowBlur=14;g.shadowColor=glow;g.globalAlpha=.9;g.strokeStyle=tg;g.lineWidth=2.2+.9*tension/5;
+ g.beginPath();g.moveTo(R+3,0);for(let i=1;i<=8;i++){let u=i/8,px=R+3+(hx-R-3)*u,py=Math.sin(u*9+t*15+spin*2)*Math.sin(u*Math.PI)*(1.4+.9*tension/5);g.lineTo(px,py)}g.stroke();
+ g.globalAlpha=.5;g.strokeStyle='#ffffff';g.lineWidth=1;g.stroke();g.restore();
+ // beads traveling along the tether
+ for(let i=0;i<3;i++){let u=((t*.85+i/3)%1),px=R+4+(hx-R-8)*u,py=Math.sin(u*Math.PI)*Math.sin(t*11+i*2.1)*(1.5+.6*tension/5);g.globalAlpha=.8*(1-Math.abs(u-.5));g.fillStyle=i%2?acc:col;g.beginPath();g.arc(px,py,1.5+.5*tension/5,0,TAU);g.fill()}g.globalAlpha=1;
+ // hub ring, counterweight & skin motif
+ g.save();g.shadowBlur=16;g.shadowColor=glow;
+ g.strokeStyle=acc;g.lineWidth=2.2;g.fillStyle='#0a1022';g.beginPath();g.arc(hx,0,8.2,0,TAU);g.fill();g.stroke();
+ g.strokeStyle=col;g.lineWidth=2.6;g.beginPath();g.moveTo(hx-7,0);g.lineTo(hx-19,0);g.stroke();
+ g.fillStyle=acc;g.beginPath();g.arc(hx-20,0,2.4,0,TAU);g.fill();
+ g.restore();
+ rangeMotifG(g,hx,0,k,5.6,acc,col,glow,t*1.6+spin);
+ // crescent blade
+ g.save();g.translate(hx,0);g.rotate(spin);
+ let B=ECL_BLADE;
+ if(wF>.05){g.save();g.globalAlpha=wF*.5;g.strokeStyle='#ffffff';g.shadowBlur=24;g.shadowColor=glow;g.lineWidth=3+5*wF;for(let s=-1;s<=1;s+=2){g.beginPath();g.arc(B*.33,-s*5,B*.54,-.75,.75);g.stroke()}g.restore()}
+ drawEclipseBladeShape(g,B,col,acc,glow,t,0);
+ g.save();g.globalAlpha=.85;g.fillStyle='#ffffff';g.shadowBlur=14;g.shadowColor=glow;g.beginPath();g.arc(B*.66,0,2.1+.9*tension/5,0,TAU);g.fill();g.restore();
+ rangeMotifG(g,B*.38,-13,k,3.4,acc,col,glow,t*2.2);
+ rangeMotifG(g,B*.38,13,k,3.4,acc,col,glow,-t*2.2);
+ g.restore();
+ // tension sparks around the hub
+ if(tension>0){g.save();g.globalCompositeOperation='lighter';let n=Math.round(tension);for(let i=0;i<n;i++){let a=t*2.4+i*TAU/Math.max(1,n),rr=11+2*Math.sin(t*7+i);g.globalAlpha=.6+.3*Math.sin(t*9+i*1.7);g.fillStyle=i%2?acc:'#ffffff';g.beginPath();g.arc(hx+Math.cos(a)*rr,Math.sin(a)*rr,1.4+.3*tension,0,TAU);g.fill()}g.restore()}
+ g.restore();
+}
+/* ----- Orb-local UI: held blade, Tension pips, cooldown arc, plus world-space tether/anchor ----- */
+function drawEclipseUI(b){
+ let R=b.r,t=elapsed,sk=currentSkin(),L=rangeLook(sk),col=L.col,glow=L.glow,acc=L.acc,a=eclAnchor;
+ ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+ if(a){
+  let ax=a.x,ay=a.y;
+  if(a.phase==='throw'){
+   let k=clamp(a.t/a.dur,0,1);ax=a.sx+(a.x-a.sx)*(1-Math.pow(1-k,2.2));ay=a.sy+(a.y-a.sy)*(1-Math.pow(1-k,2.2));
+   ctx.save();ctx.globalCompositeOperation='lighter';ctx.strokeStyle=glow;ctx.globalAlpha=.5;ctx.shadowBlur=22;ctx.shadowColor=glow;ctx.lineWidth=11;ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(ax,ay);ctx.stroke();ctx.strokeStyle=acc;ctx.globalAlpha=.9;ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(ax,ay);ctx.stroke();ctx.strokeStyle='#ffffff';ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(b.x,b.y);ctx.lineTo(ax,ay);ctx.stroke();ctx.restore();
+   ctx.save();ctx.translate(ax,ay);ctx.rotate(a.ang);drawEclipseBladeShape(ctx,ECL_BLADE*.8,'#ffffff',acc,'#ffffff',t,.35);ctx.restore();
+  }else{
+   // orbit guide ring at the current tether radius + glint cue
+   ctx.save();ctx.globalAlpha=.2+.08*Math.sin(t*3);ctx.strokeStyle=col;ctx.lineWidth=1.4;ctx.setLineDash([9,11]);ctx.lineDashOffset=-t*26;ctx.beginPath();ctx.arc(ax,ay,a.len,0,TAU);ctx.stroke();ctx.setLineDash([]);
+   if(a.glintOn>0){let gk=a.glintOn/ECL_GLINT_ON;ctx.globalAlpha=.85*gk;ctx.strokeStyle='#ffffff';ctx.shadowBlur=24;ctx.shadowColor=acc;ctx.lineWidth=3+3*gk;ctx.beginPath();ctx.arc(ax,ay,34+(1-gk)*70,0,TAU);ctx.stroke();ctx.strokeStyle=acc;ctx.globalAlpha=.7*gk;ctx.lineWidth=2;ctx.beginPath();ctx.arc(ax,ay,52+(1-gk)*60,0,TAU);ctx.stroke()}
+   ctx.globalAlpha=.75;ctx.strokeStyle=a.glintOn>0?'#ffffff':acc;ctx.shadowBlur=12;ctx.shadowColor=glow;ctx.lineWidth=2.6;let frac=a.glintOn>0?1:clamp(1-a.glintIn/ECL_GLINT_GAP,0,1);ctx.beginPath();ctx.arc(ax,ay,30,-Math.PI/2,-Math.PI/2+TAU*frac);ctx.stroke();
+   ctx.restore();
+   // tether beam: glow, core, braided waves, riding motifs
+   let dx=b.x-ax,dy=b.y-ay,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
+   ctx.save();ctx.globalCompositeOperation='lighter';
+   ctx.strokeStyle=glow;ctx.globalAlpha=.42;ctx.shadowBlur=22;ctx.shadowColor=glow;ctx.lineWidth=11+3*Math.sin(t*9);ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(b.x,b.y);ctx.stroke();
+   ctx.strokeStyle=acc;ctx.globalAlpha=.95;ctx.lineWidth=3.4;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(b.x,b.y);ctx.stroke();
+   ctx.strokeStyle='#ffffff';ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(b.x,b.y);ctx.stroke();
+   ctx.lineWidth=1.6;ctx.shadowBlur=10;ctx.shadowColor=glow;
+   for(let s=-1;s<=1;s+=2){ctx.strokeStyle=s>0?acc:col;ctx.globalAlpha=.8;ctx.beginPath();for(let i=0;i<=18;i++){let u=i/18,j=Math.sin(u*Math.PI*6+t*(s>0?9:-9))*7*Math.sin(u*Math.PI)*(.6+.4*Math.sin(t*5+s));let px=ax+dx*u+nx*j*s,py=ay+dy*u+ny*j*s;if(i)ctx.lineTo(px,py);else ctx.moveTo(px,py)}ctx.stroke()}
+   for(let i=0;i<3;i++){let u=((t*.7+i/3)%1),px=ax+dx*u,py=ay+dy*u;rangeMotifG(ctx,px,py,L.k,5.5+1.5*Math.sin(t*8+i),i%2?acc:col,col,glow,t*3+i)}
+   ctx.restore();
+   // embedded anchor blade
+   ctx.save();ctx.translate(ax,ay);ctx.rotate(a.ang+Math.sin(t*5)*.05);let glowK=1+(a.glintOn>0?1.6:0)+.25*Math.sin(t*7);
+   ctx.shadowBlur=26*glowK;ctx.shadowColor=a.glintOn>0?'#ffffff':glow;
+   ctx.globalAlpha=.8;ctx.strokeStyle=a.glintOn>0?'#ffffff':acc;ctx.lineWidth=2;
+   for(let i=0;i<5;i++){let q=i*TAU/5+.3;ctx.beginPath();ctx.moveTo(-2,-8);ctx.quadraticCurveTo(Math.cos(q)*16,-8+Math.sin(q)*14,Math.cos(q)*22,-10+Math.sin(q)*18);ctx.stroke()}
+   ctx.translate(10,0);drawEclipseBladeShape(ctx,ECL_BLADE*.86,a.glintOn>0?'#ffffff':col,a.glintOn>0?'#ffffff':acc,a.glintOn>0?'#ffffff':glow,t,a.glintOn>0?.6:0);
+   ctx.restore();
+   rangeMotifG(ctx,ax,ay,L.k,9+(a.glintOn>0?5:2),a.glintOn>0?'#ffffff':acc,col,a.glintOn>0?'#ffffff':glow,t*2.4);
+   ctx.save();ctx.font='bold 13px Segoe UI';ctx.textAlign='center';ctx.globalAlpha=.8+.2*Math.sin(t*8);ctx.fillStyle=a.glintOn>0?'#ffffff':acc;ctx.shadowBlur=10;ctx.shadowColor=glow;ctx.fillText(a.glintOn>0?'K · ECLIPSE REEL!':'K · REEL',ax,ay-56);ctx.restore();
+  }
+ }
+ ctx.restore();
+ ctx.save();ctx.translate(b.x,b.y);ctx.lineCap='round';ctx.lineJoin='round';
+ // primary swing cooldown arc
+ let cdMax=weaponCd>ECL_ARC_CD?ECL_ORBIT_CD:ECL_ARC_CD;
+ let fr=eclOrbit?1:clamp(1-weaponCd/Math.max(.33,cdMax),0,1);
+ ctx.save();ctx.rotate(eclAim);ctx.lineWidth=3;ctx.strokeStyle=glow;ctx.globalAlpha=.22;ctx.beginPath();ctx.arc(0,0,R+31,-.6,.6);ctx.stroke();ctx.globalAlpha=(weaponCd<=0||eclOrbit)?.6+.3*Math.sin(t*8):.95;ctx.shadowBlur=12;ctx.shadowColor=glow;ctx.strokeStyle=acc;ctx.beginPath();ctx.arc(0,0,R+31,-.6,-.6+1.2*fr);ctx.stroke();ctx.restore();
+ // held crescent blade (hidden while the blade is thrown / tethered / reeling)
+ let tethered=!!a;
+ if(!tethered){
+  if(eclOrbit){
+   // orbiting blade: the whole crescent + energy tether revolves around the orb
+   let om=Math.min(ECL_ORBIT_MAX,ECL_ORBIT_MIN+eclOrbitT*ECL_ORBIT_ACCEL);
+   drawEclipseModel(ctx,0,0,eclOrbitA,sk,t,R,{ready:true,spin:eclSpinDir*(t*om*.35),tension:eclTension,wFire:Math.max(wFire,.4),rec:eclSwingFlash*6,orbit:true});
+  }else{
+   let spin=Math.sin(t*1.8)*.06,act=eclArcs.length?eclArcs[eclArcs.length-1]:null;
+   if(act){
+    let k=clamp(act.t/act.dur,0,1),ease=1-Math.pow(1-k,2.3);
+    if(k<1)spin=(act.start+act.dir*act.sweep*ease)-eclAim;
+    else{let f=clamp(1-(act.t-act.dur)/.16,0,1);spin=(act.dir*act.sweep*.5)*f+spin*(1-f)}
+   }
+   drawEclipseModel(ctx,0,0,eclAim,sk,t,R,{ready:weaponCd<=0,spin,tension:eclTension,wFire:wFire,rec:eclSwingFlash*6});
+  }
+ }
+ // Tension pips circling the orb (Railspike-style)
+ ctx.save();ctx.globalAlpha=tethered?.42:1;
+ for(let i=0;i<5;i++){
+  let ang=-Math.PI/2+i*TAU/5+t*.35,on=i<eclTension,rr=R+21,px=Math.cos(ang)*rr,py=Math.sin(ang)*rr;
+  if(on){ctx.globalAlpha=.95;ctx.shadowBlur=14;ctx.shadowColor=glow;if(L.k==='dia'||L.k==='orb'){ctx.fillStyle=i%2?acc:(L.k==='dia'?'#ffffff':acc);ctx.beginPath();ctx.arc(px,py,3.6+.5*Math.sin(t*8+i),0,TAU);ctx.fill()}else{ctx.fillStyle=acc;rangeMotifG(ctx,px,py,L.k,4.6,acc,col,glow,ang+t*1.5)}}
+  else{ctx.globalAlpha=.28;ctx.shadowBlur=0;ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(px,py,2.4,0,TAU);ctx.fill()}
+ }
+ ctx.restore();
+ if(eclTension>=5&&!tethered){ctx.save();ctx.rotate(t*1.3);ctx.globalAlpha=.55+.3*Math.sin(t*9);ctx.strokeStyle=acc;ctx.shadowBlur=14;ctx.shadowColor=glow;ctx.lineWidth=2;ctx.setLineDash([8,9]);ctx.beginPath();ctx.arc(0,0,R+27,0,TAU);ctx.stroke();ctx.setLineDash([]);ctx.restore()}
+ ctx.restore();
+}
+/* ----- In-world Eclipse FX: arc slash sweeps, slash-wave, reel streaks, tether shear pulses, cursor reticle ----- */
+function drawEclipseFx(){
+ if(state==='menu'||state==='stages')return;
+ let t=elapsed,L=rangeLook(),col=L.col,glow=L.glow,acc=L.acc;
+ // Aftershock of Pendulum Anchor: exposed indicator (pulsing warning brackets + countdown ring)
+ if(eclExhaustT>0){
+  let p=clamp(eclExhaustT/ECL_EXHAUST_TIME,0,1);
+  ctx.save();ctx.translate(blue.x,blue.y);ctx.globalCompositeOperation='lighter';
+  ctx.globalAlpha=.4+.22*Math.sin(t*11);ctx.strokeStyle='#ff6b6b';ctx.shadowBlur=14;ctx.shadowColor='#ff6b6b';ctx.lineWidth=2.2;ctx.lineCap='round';
+  ctx.rotate(t*1.8);
+  for(let i=0;i<4;i++){let q=i*Math.PI/2;ctx.beginPath();ctx.arc(0,0,blue.r+16,q+.2,q+1.15);ctx.stroke()}
+  ctx.rotate(-t*1.8);
+  ctx.globalAlpha=.75;ctx.strokeStyle='#ff8fa6';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,blue.r+25,-Math.PI/2,-Math.PI/2+TAU*p);ctx.stroke();
+  ctx.globalAlpha=.25;ctx.strokeStyle='#ff8fa6';ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(0,0,blue.r+25,0,TAU);ctx.stroke();
+  ctx.restore();
+ }
+ // Eclipse Orbit: a bright crescent trail sweeping around the player
+ if(eclOrbit){
+  let reach=eclReach()+4,hub=blue.r+ECL_HUB+6,dir=eclSpinDir,lead=eclOrbitA,tail=lead-dir*1.85;
+  let lo=Math.min(tail,lead),hi=Math.max(tail,lead),anti=dir<0;
+  ctx.save();ctx.translate(blue.x,blue.y);ctx.lineCap='round';ctx.globalCompositeOperation='lighter';
+  let wedge=ctx.createRadialGradient(0,0,hub,0,0,reach);
+  wedge.addColorStop(0,hexA(col,0));wedge.addColorStop(.5,hexA(col,.12));wedge.addColorStop(.85,hexA(acc,.3));wedge.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=wedge;ctx.beginPath();ctx.arc(0,0,reach,lo,hi,anti);ctx.arc(0,0,hub,hi,lo,anti);ctx.closePath();ctx.fill();
+  let streaks=[[reach-2,6,'#ffffff',.85,20],[reach-9,12,glow,.35,26],[(hub+reach)*.5+6,14,acc,.45,22],[hub+20,6,acc,.5,14]];
+  for(let st of streaks){
+   ctx.globalAlpha=st[3];ctx.strokeStyle=st[2];ctx.shadowBlur=st[4];ctx.shadowColor=st[2]==='#ffffff'?glow:st[2];ctx.lineWidth=st[1];
+   ctx.beginPath();ctx.arc(0,0,st[0],lo,hi,anti);ctx.stroke();
+  }
+  // trailing ghost arcs + leading tip flare
+  for(let i=0;i<3;i++){
+   let a2=lead-dir*(i+1)*.42,rr=reach-8-i*6;
+   ctx.globalAlpha=.3-i*.08;ctx.strokeStyle=i%2?acc:col;ctx.lineWidth=2;ctx.shadowBlur=12;ctx.shadowColor=glow;
+   ctx.beginPath();if(dir>0)ctx.arc(0,0,rr,a2-.3,a2,false);else ctx.arc(0,0,rr,a2,a2-.3,true);ctx.stroke();
+  }
+  let tx=Math.cos(lead)*(reach-4),ty=Math.sin(lead)*(reach-4);
+  ctx.globalAlpha=.95;rangeMotifG(ctx,tx,ty,L.k,8+2*Math.sin(t*14),acc,col,glow,lead+t*5*dir);
+  ctx.restore();
+  // invincibility shimmer around the player during the spin-dash
+  if(eclSpinDash){
+   let dk=clamp(eclSpinDash.t/eclSpinDash.dur,0,1),ir=blue.r+20+4*Math.sin(t*16);
+   ctx.save();ctx.globalCompositeOperation='lighter';ctx.translate(blue.x,blue.y);ctx.rotate(t*4);
+   ctx.globalAlpha=.5+.25*Math.sin(t*20);ctx.strokeStyle='#ffffff';ctx.shadowBlur=16;ctx.shadowColor=glow;ctx.lineWidth=2;
+   ctx.setLineDash([10,9]);ctx.lineDashOffset=-t*70;ctx.beginPath();ctx.arc(0,0,blue.r+30,0,TAU);ctx.stroke();ctx.setLineDash([]);
+   ctx.globalAlpha=.45;ctx.strokeStyle=acc;ctx.lineWidth=1.6;for(let i=0;i<3;i++){let q=i*TAU/3;ctx.beginPath();ctx.arc(0,0,ir,q,q+1.05);ctx.stroke()}
+   ctx.restore();
+  }
+  // pre-lock reticle while held past the threshold: release to spin-dash
+  if(eclOrbit&&!eclSpinDash&&eclHoldT>=ECL_SPIN_HOLD){
+   let ptg=eclOrbitLockTarget();
+   if(ptg){
+    ctx.save();ctx.translate(ptg.x,ptg.y);ctx.rotate(-t*2.4);ctx.globalCompositeOperation='lighter';
+    ctx.globalAlpha=.45+.25*Math.sin(t*18);ctx.strokeStyle=acc;ctx.shadowBlur=12;ctx.shadowColor=glow;ctx.lineWidth=2;ctx.lineCap='round';
+    for(let i=0;i<4;i++){let q=i*Math.PI/2;ctx.beginPath();ctx.arc(0,0,ptg.r+13,q+.28,q+1.05);ctx.stroke()}
+    ctx.restore();
+   }
+  }
+  // lock-on reticle on the spin-dash target + fading lock line
+  if(eclSpinDash&&eclSpinDash.target&&eclSpinDash.target.hp>0){
+   let tg=eclSpinDash.target,pr=clamp(eclSpinDash.t/eclSpinDash.dur,0,1);
+   ctx.save();ctx.translate(tg.x,tg.y);ctx.rotate(t*3.2);ctx.globalCompositeOperation='lighter';
+   ctx.globalAlpha=.85;ctx.strokeStyle=acc;ctx.shadowBlur=14;ctx.shadowColor=glow;ctx.lineWidth=2.4;ctx.lineCap='round';
+   for(let i=0;i<4;i++){let q=i*Math.PI/2;ctx.beginPath();ctx.arc(0,0,tg.r+15,q+.18,q+1.2);ctx.stroke()}
+   ctx.rotate(-t*3.2);ctx.globalAlpha=.5;ctx.strokeStyle=col;ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(0,0,tg.r+23,0,TAU);ctx.stroke();
+   ctx.restore();
+   ctx.save();ctx.globalCompositeOperation='lighter';if(ctx.setLineDash)ctx.setLineDash([8,10]);ctx.lineDashOffset=-t*90;ctx.globalAlpha=.5*(1-pr*.7);ctx.strokeStyle=acc;ctx.shadowBlur=12;ctx.shadowColor=glow;ctx.lineWidth=1.8;ctx.beginPath();ctx.moveTo(blue.x,blue.y);ctx.lineTo(tg.x,tg.y);ctx.stroke();if(ctx.setLineDash)ctx.setLineDash([]);ctx.restore();
+  }
+ }
+ // Eclipse Brand: skin-adaptive crescent sigils + remaining-time ring on branded enemies
+ for(let e of enemies){
+  if(!e||!e.isEnemy||e.hp<=0||!(e._eclBrand>t))continue;
+  let rem=clamp((e._eclBrand-t)/ECL_BRAND_T,0,1),br=e.r+15+3*Math.sin(t*6+e.r*.3),rot=t*1.6+e.r;
+  ctx.save();ctx.translate(e.x,e.y);ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
+  ctx.shadowBlur=14;ctx.shadowColor=glow;
+  ctx.globalAlpha=.55+.4*rem;ctx.strokeStyle=acc;ctx.lineWidth=2.2;
+  ctx.beginPath();ctx.arc(0,0,br,rot-.95,rot+.95);ctx.stroke();
+  ctx.beginPath();ctx.arc(0,0,br+5,rot-.62,rot+.62);ctx.stroke();
+  ctx.globalAlpha=.4+.35*rem;ctx.strokeStyle=col;ctx.lineWidth=1.4;
+  ctx.beginPath();ctx.arc(0,0,br-4,rot+2.05,rot+3.4);ctx.stroke();
+  ctx.globalAlpha=.75;ctx.strokeStyle='#ffffff';ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(0,0,br+9,-Math.PI/2,-Math.PI/2+TAU*rem);ctx.stroke();
+  for(let i=0;i<4;i++){let q=rot*.7+i*TAU/4;ctx.globalAlpha=.5+.35*rem;rangeMotifG(ctx,Math.cos(q)*(br+9),Math.sin(q)*(br+9),L.k,4.5+1.5*rem,i%2?acc:col,col,glow,q+t*2)}
+  ctx.restore();
+ }
+ for(let a of eclArcs){
+  let k=clamp(a.t/a.dur,0,1),ease=1-Math.pow(1-k,2.3),covered=a.sweep*ease,lead=a.start+a.dir*covered;
+  let hub=blue.r+ECL_HUB+8,reach=eclReach()+6;
+  ctx.save();ctx.translate(a.x,a.y);ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
+  let fade=clamp(1-Math.pow(k,3.2),0,1),grow=Math.min(1,k*4);
+  // soft filled wedge sweeping with the blade
+  let wedge=ctx.createRadialGradient(0,0,hub,0,0,reach);
+  wedge.addColorStop(0,hexA(col,0));wedge.addColorStop(.45,hexA(col,.16*fade*grow));wedge.addColorStop(.85,hexA(acc,.34*fade*grow));wedge.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=wedge;ctx.beginPath();ctx.moveTo(Math.cos(a.start)*hub,Math.sin(a.start)*hub);if(a.dir>0)ctx.arc(0,0,reach,a.start,lead,false);else ctx.arc(0,0,reach,a.start,lead,true);ctx.arc(0,0,hub,lead,a.start,a.dir>0);ctx.closePath();ctx.fill();
+  // layered trailing arc streaks
+  let tail=lead-a.dir*Math.min(covered,1.9);
+  let streaks=[[reach-3,7,'#ffffff',.85,20],[reach-10,13,glow,.34,26],[(hub+reach)*.5+6,16,acc,.5,22],[hub+22,6,acc,.55,14]];
+  for(let s of streaks){
+   ctx.globalAlpha=clamp(s[3]*fade*grow,0,1);ctx.strokeStyle=s[2];ctx.shadowBlur=s[4];ctx.shadowColor=s[2]==='#ffffff'?glow:s[2];ctx.lineWidth=s[1]*(.6+.4*fade);
+   ctx.beginPath();if(a.dir>0)ctx.arc(0,0,s[0],Math.min(tail,lead),lead,false);else ctx.arc(0,0,s[0],Math.max(tail,lead),lead,true);ctx.stroke();
+  }
+  // leading tip flare & motif
+  let tx=Math.cos(lead)*(reach-4),ty=Math.sin(lead)*(reach-4);
+  ctx.globalAlpha=fade;rangeMotifG(ctx,tx,ty,L.k,8+3*fade,acc,col,glow,lead+a.dir*1.57+t*6);
+  // smeared ghost crescents along the sweep
+  for(let i=0;i<3;i++){
+   let u=i/3,aa=lead-a.dir*(u*Math.min(covered,1.6));
+   if(a.dir>0?aa<a.start:aa>a.start)continue;
+   ctx.save();ctx.rotate(aa);ctx.translate(reach-30,0);ctx.globalAlpha=.22*(1-u)*fade;drawEclipseBladeShape(ctx,54,col,acc,glow,t,0);ctx.restore();
+  }
+  ctx.restore();
+ }
+ // Nightfall Return: a glowing crescent flying back along the reel line to the player
+ for(let r of eclReturns){
+  let k=clamp(r.t/r.dur,0,1),al=clamp(1-k*.7,0,1);
+  let dx=r.x2-r.x1,dy=r.y2-r.y1,len=Math.hypot(dx,dy)||1,ang=Math.atan2(dy,dx);
+  let hx=r.x1+dx*k,hy=r.y1+dy*k,tx=r.x1+dx*Math.max(0,k-.42),ty=r.y1+dy*Math.max(0,k-.42);
+  ctx.save();ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
+  let gr=ctx.createLinearGradient(tx,ty,hx,hy);gr.addColorStop(0,hexA(col,0));gr.addColorStop(.55,hexA(acc,.32*al));gr.addColorStop(1,hexA('#ffffff',.6*al));
+  ctx.strokeStyle=gr;ctx.lineWidth=(r.perfect?44:24)*(.5+.5*al);ctx.beginPath();ctx.moveTo(tx,ty);ctx.lineTo(hx,hy);ctx.stroke();
+  ctx.strokeStyle=acc;ctx.shadowBlur=18;ctx.shadowColor=glow;ctx.globalAlpha=al*.8;ctx.lineWidth=2.4;ctx.beginPath();ctx.moveTo(tx,ty);ctx.lineTo(hx,hy);ctx.stroke();
+  for(let i=1;i<=2;i++){let u=Math.max(0,k-.12*i);ctx.save();ctx.translate(r.x1+dx*u,r.y1+dy*u);ctx.rotate(ang);ctx.globalAlpha=al*.24/i;drawEclipseBladeShape(ctx,r.perfect?48:36,col,acc,glow,t,0);ctx.restore()}
+  ctx.save();ctx.translate(hx,hy);ctx.rotate(ang);ctx.globalAlpha=al;ctx.shadowBlur=20;ctx.shadowColor=glow;drawEclipseBladeShape(ctx,r.perfect?60:44,col,acc,glow,t,0);ctx.restore();
+  ctx.restore();
+ }
+ // Eclipse Crescent Wave: piercing slash flying outward from a branded tip kill
+ for(let wv of eclWaves){
+  let k=clamp(wv.dist/ECL_WAVE_RANGE,0,1),al=clamp(1-k*.85,0,1);
+  let hx=wv.x+Math.cos(wv.ang)*wv.dist,hy=wv.y+Math.sin(wv.ang)*wv.dist;
+  ctx.save();ctx.globalCompositeOperation='lighter';ctx.translate(hx,hy);ctx.rotate(wv.ang);ctx.globalAlpha=al;ctx.shadowColor=glow;
+  let fan=ctx.createLinearGradient(-86,0,12,0);fan.addColorStop(0,hexA(col,0));fan.addColorStop(.6,hexA(acc,.28*al));fan.addColorStop(1,hexA('#ffffff',.5*al));
+  ctx.fillStyle=fan;ctx.beginPath();ctx.moveTo(-84,0);ctx.arc(-84,0,92,-.46,.46);ctx.closePath();ctx.fill();
+  ctx.shadowBlur=20;
+  drawEclipseBladeShape(ctx,46+4*Math.sin(t*18+wv.seed),col,acc,glow,t,0);
+  ctx.globalAlpha=al*.8;rangeMotifG(ctx,-24,0,L.k,7,acc,col,glow,t*6+wv.seed);
+  ctx.restore();
+ }
+ for(let f of eclFx){
+  let al=clamp(f.life/f.max,0,1),k=1-al;
+  if(f.kind==='brand'){
+   ctx.save();ctx.globalCompositeOperation='lighter';
+   let rr=ECL_BRAND_RADIUS*(.35+.65*(1-Math.pow(1-k,2)));
+   ctx.globalAlpha=al*.9;ctx.strokeStyle=acc;ctx.shadowBlur=20;ctx.shadowColor=glow;ctx.lineWidth=2+4*al;ctx.beginPath();ctx.arc(f.x,f.y,rr,0,TAU);ctx.stroke();
+   ctx.globalAlpha=al*.6;ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(f.x,f.y,rr*.62,0,TAU);ctx.stroke();
+   for(let i=0;i<6;i++){let q=i*TAU/6+f.seed+t*2.4;rangeMotifG(ctx,f.x+Math.cos(q)*rr,f.y+Math.sin(q)*rr,L.k,7*al+2,acc,col,glow,q+t*3)}
+   ctx.globalAlpha=al;ctx.save();ctx.translate(f.x,f.y);ctx.rotate(f.seed+t*1.5);ctx.strokeStyle='#ffffff';ctx.shadowBlur=14;ctx.shadowColor=glow;ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,rr*.42,-1.1,1.1);ctx.stroke();ctx.restore();
+   ctx.restore();
+   continue;
+  }
+  if(f.kind==='reel'){
+   let dx=f.x2-f.x1,dy=f.y2-f.y1,len=Math.hypot(dx,dy)||1,ux=dx/len,uy=dy/len,nx=-uy,ny=ux,wide=f.perfect?1:0;
+   ctx.save();ctx.globalCompositeOperation='lighter';ctx.lineCap='round';
+   let bw=(f.perfect?58:28)*(.35+.65*Math.min(1,k*4))*Math.max(.25,al);
+   ctx.save();ctx.translate(f.x1,f.y1);ctx.rotate(Math.atan2(dy,dx));
+   // cleave corridor
+   let gr=ctx.createLinearGradient(0,0,len,0);gr.addColorStop(0,hexA(col,0));gr.addColorStop(.25,hexA(col,.35*al));gr.addColorStop(.6,hexA(acc,.5*al));gr.addColorStop(1,hexA('#ffffff',.55*al));
+   ctx.fillStyle=gr;ctx.beginPath();ctx.moveTo(0,-bw*.25);ctx.lineTo(len,-bw);ctx.lineTo(len+10*wide,0);ctx.lineTo(len,bw);ctx.lineTo(0,bw*.25);ctx.closePath();ctx.fill();
+   // corridor edges
+   ctx.strokeStyle=f.perfect?acc:col;ctx.globalAlpha=al;ctx.lineWidth=2+2*wide;ctx.shadowBlur=18;ctx.shadowColor=glow;
+   for(let s=-1;s<=1;s+=2){ctx.beginPath();ctx.moveTo(0,s*6);ctx.lineTo(len,s*bw);ctx.stroke()}
+   // beam core
+   ctx.globalAlpha=al;ctx.strokeStyle=glow;ctx.lineWidth=(f.perfect?34:20)*(.4+.6*(1-k));ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(len,0);ctx.stroke();
+   ctx.strokeStyle=f.perfect?acc:col;ctx.lineWidth=(f.perfect?16:9)*(.4+.6*(1-k));ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(len,0);ctx.stroke();
+   ctx.strokeStyle='#ffffff';ctx.shadowColor='#ffffff';ctx.lineWidth=(f.perfect?7:4)*(.4+.6*(1-k));ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(len,0);ctx.stroke();
+   // braided energy edges on the beam
+   ctx.shadowColor=glow;ctx.strokeStyle=acc;ctx.lineWidth=1.6;ctx.globalAlpha=al*.85;
+   for(let s=-1;s<=1;s+=2){ctx.beginPath();for(let i=0;i<=20;i++){let u=i/20,j=Math.sin(i*1.7+t*30+s*2.4)*((f.perfect?16:8)*(1-k)+3)*Math.sin(u*Math.PI),x=len*u,y=s*((f.perfect?10:5)*(1-k)+2)+j;if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y)}ctx.stroke()}
+   // expanding slash crescents along the line
+   let n=f.perfect?5:3;
+   for(let i=0;i<n;i++){let u=(i+.5)/n;ctx.save();ctx.translate(len*u,0);ctx.rotate(Math.sin(i*2.1+t*4)*.2);ctx.globalAlpha=al*(1-k*.6);ctx.strokeStyle=i%2?acc:'#ffffff';ctx.lineWidth=2.4+2*wide*(1-k);ctx.shadowBlur=16;ctx.shadowColor=glow;ctx.beginPath();ctx.arc(0,0,(f.perfect?36:22)+k*30,-1.05,1.05);ctx.stroke();ctx.restore()}
+   ctx.restore();
+   // ornamental motifs along the line
+   for(let i=0;i<(f.perfect?7:4);i++){let u=(i+.5)/(f.perfect?7:4),side=(i%2?1:-1)*(f.perfect?26:14)*(1-k*.4);rangeMotifG(ctx,f.x1+dx*u+nx*side,f.y1+dy*u+ny*side,L.k,(f.perfect?8:5.5)+3*al,i%2?acc:col,col,glow,t*4+i+f.seed)}
+   ctx.globalAlpha=al;
+   if(f.perfect){
+    let rg=ctx.createRadialGradient(f.x2,f.y2,4,f.x2,f.y2,150+k*70);rg.addColorStop(0,'rgba(255,255,255,'+(.75*al)+')');rg.addColorStop(.35,hexA(acc,.5*al));rg.addColorStop(1,hexA(col,0));ctx.fillStyle=rg;ctx.beginPath();ctx.arc(f.x2,f.y2,150+k*70,0,TAU);ctx.fill();
+    drawRangeMotifRing(ctx,f.x2,f.y2,56+k*70,L,t*3+f.seed,0,al*.95);
+   }else{ctx.globalAlpha=al*.5;drawRangeMotifRing(ctx,f.x2,f.y2,36+k*40,L,-t*2+f.seed,0,al*.7)}
+   ctx.restore();
+  }else if(f.kind==='shear'){
+   let dx=f.x2-f.x1,dy=f.y2-f.y1,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
+   ctx.save();ctx.globalCompositeOperation='lighter';ctx.lineCap='round';ctx.globalAlpha=al*.85;
+   ctx.strokeStyle=f.hit?acc:col;ctx.shadowBlur=18;ctx.shadowColor=glow;ctx.lineWidth=2+5*al;ctx.beginPath();ctx.moveTo(f.x1+nx*18*(1-al),f.y1+ny*18*(1-al));ctx.lineTo(f.x2+nx*18*(1-al),f.y2+ny*18*(1-al));ctx.stroke();
+   ctx.globalAlpha=al*.7;ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(f.x1,f.y1);ctx.lineTo(f.x2,f.y2);ctx.stroke();
+   ctx.globalAlpha=al*.8;ctx.strokeStyle='#ffffff';ctx.lineWidth=1.6;
+   for(let i=0;i<5;i++){let u=.12+i*.19,px=f.x1+dx*u,py=f.y1+dy*u,off=(1-al)*22*(i%2?1:-1);ctx.beginPath();ctx.moveTo(px-nx*(12+off),py-ny*(12+off));ctx.lineTo(px+nx*(12+off),py+ny*(12+off));ctx.stroke()}
+   ctx.restore();
+  }
+ }
+ // laptop cursor reticle while aiming Eclipse Pendulum
+ if(mouseAim.active&&state==='playing'&&equippedWeapon==='eclipse'&&!eclAnchor){
+  ctx.save();ctx.translate(mouseAim.x,mouseAim.y);ctx.rotate(t*1.2);ctx.globalAlpha=.55;ctx.strokeStyle=acc;ctx.shadowBlur=10;ctx.shadowColor=glow;ctx.lineWidth=1.6;
+  for(let i=0;i<4;i++){let q=i*Math.PI/2;ctx.beginPath();ctx.arc(0,0,9,q+.25,q+1.1);ctx.stroke()}
+  ctx.fillStyle='#ffffff';ctx.beginPath();ctx.arc(0,0,1.8,0,TAU);ctx.fill();ctx.restore();
+ }
+}
+{const _dmE=damage;damage=function(target,amount,x,y,label,color){
+ if(target===blue&&amount>0&&(eclSpinDash||eclAnchor)){ // invincible while spin-dashing or while Pendulum Anchor (K) is active
+  if(elapsed-(eclSpinInvT||-9)>.3){eclSpinInvT=elapsed;ring(blue.x,blue.y,eclAcc(),blue.r+36,eclRing());burst(blue.x,blue.y,eclAcc(),10,5,eclShape());texts.push({x:blue.x,y:blue.y-blue.r-40,text:eclAnchor?'ANCHOR · INVINCIBLE':'INVINCIBLE',color:eclAcc(),life:.55});sfx('block')}
+  return;
+ }
+ if(target===blue&&amount>0&&eclExhaustT>0){ // backlash after Pendulum Anchor: take 25% more damage for 10s
+  amount=Math.max(1,Math.round(amount*ECL_EXHAUST_MULT));
+  if(elapsed-(eclExhaustFxT||-9)>.45){eclExhaustFxT=elapsed;ring(blue.x,blue.y,'#ff6b6b',blue.r+30,eclRing());burst(blue.x,blue.y,'#ff8fa6',8,4,eclShape());texts.push({x:blue.x,y:blue.y-blue.r-48,text:'EXPOSED +25%',color:'#ff8fa6',life:.6});}
+  let re=_dmE.call(this,target,amount,x,y,label,color);if(target&&target._eclBrand&&target._eclBrand>elapsed&&target.hp<=0&&eclBrandQueue.indexOf(target)<0)eclBrandQueue.push(target);return re;
+ }
+ let r=_dmE.apply(this,arguments);if(target&&target._eclBrand&&target._eclBrand>elapsed&&target.hp<=0&&eclBrandQueue.indexOf(target)<0)eclBrandQueue.push(target);return r}}
+/* Hooks: Eclipse Pendulum (primary, skill, update, HUD, held model/FX, reset) */
+{const _fpE=firePrimary;firePrimary=function(){if(state==='playing'&&equippedWeapon==='eclipse'&&!masterIntroActive()&&!heartIntroActive()){eclPrimary();return}return _fpE.apply(this,arguments)}}
+{const _skE=useSkill;useSkill=function(){if(state==='playing'&&equippedWeapon==='eclipse'&&!masterIntroActive()&&!heartIntroActive()){eclAnchorCast();return}return _skE.apply(this,arguments)}}
+{const _upE=update;update=function(dt){_upE.apply(this,arguments);if(state==='playing')eclUpdate(dt)}}
+{const _uhE=updateHud;updateHud=function(){
+ _uhE.apply(this,arguments);
+ if(equippedWeapon!=='eclipse')return;
+ let a=eclAnchor,glint=!!(a&&a.phase==='tether'&&a.glintOn>0);
+ $('abilityLabel').textContent='ECLIPSE PENDULUM';
+ $('controlHint').textContent=a?(a.phase==='tether'?(glint?'GLINT! PRESS K · ECLIPSE REEL':'A/D ORBIT · W/S TETHER · K REEL'):'PENDULUM ANCHOR IN FLIGHT'):'J ARC SLASH · HOLD + RELEASE J TO SPIN-DASH · K PENDULUM ANCHOR';
+ let st=a?(a.phase==='tether'?(glint?' · GLINT! REEL NOW':' · TETHER '+Math.max(0,ECL_TETHER_TIME-a.tetherT).toFixed(1)+'s'):a.phase==='throw'?' · CASTING':' · REELING'):''+(a?' · 70% REDUCTION · 3x COLLISION':'');
+ $('weaponHud').textContent='WEAPON: ECLIPSE PENDULUM · TENSION '+eclTension+'/5'+st+(eclExhaustT>0?' · EXPOSED '+eclExhaustT.toFixed(1)+'s · +25% DMG TAKEN':'');
+ $('skillHud').textContent='J '+(a?'TETHERED':eclSpinDash?'SPIN-DASH!':eclOrbit?(eclHoldT>=ECL_SPIN_HOLD?'RELEASE J TO DASH':'SPINNING'):(weaponCd>0?'ARC SLASH '+weaponCd.toFixed(1)+'s':'ARC SLASH READY'))+' · K '+(a?(a.phase==='tether'?(glint?'ECLIPSE REEL!':'REEL'):a.phase==='throw'?'THROWING':'REELING'):(skillCd>0?skillCd.toFixed(1)+'s':'PENDULUM ANCHOR'));
+ let cd=skillCd,p=clamp(1-cd/ECL_ANCHOR_CD,0,1);
+ $('dashfill').style.width=(p*100)+'%';
+ $('dashstate').textContent=a?(a.phase==='tether'?(glint?'GLINT WINDOW':'TETHERED'):a.phase==='throw'?'CASTING':'REELING'):(cd<=0?'READY':cd.toFixed(1)+'s · RECHARGING');
+}}
+{const _dwuE=drawWeaponUI;drawWeaponUI=function(b){if(equippedWeapon==='eclipse'){if(equippedSkin!=='projection')drawEclipseUI(b);return}return _dwuE.apply(this,arguments)}}
+{const _dweE=drawWeaponEffects;drawWeaponEffects=function(){_dweE.apply(this,arguments);drawEclipseFx()}}
+{const _rsE=reset;reset=function(){_rsE.apply(this,arguments);eclReset()}}
+
 /* ===== clean weapon descriptions ===== */
 (function(){
  const CLEAN={
@@ -7737,7 +8696,8 @@ function rangeUpdate(dt){coilUpdate(dt);seekerUpdate(dt);railUpdate(dt);tickMark
   needle:{n:'Binded Thread',p:'Needle Thrust: fling a string at the nearest enemy in range (430px) and dash through it for 20 damage. Marks it Threaded for 10s: 30% slow, can’t heal, and bleeds for 3 damage/s over 5s. Hold J while any enemy is Threaded to unleash Rapid Thrusts (10s cooldown): lock the nearest Threaded enemy and dash through it 6 times for 10 damage per pass. With 3+ enemies Threaded, gain Threaded Surge: 100% crit rate, +150% crit dmg and 50% damage reduction for 20s (20s cooldown).',s:'Bind up to 3 enemies (80% slow for 1s), dash through them for 35 damage and a 5s stun, then 2s later pull them into a knot for 25 AOE damage.'},
   coil:{n:'Storm Cell',p:'Chain Zap (J): bolt the nearest enemy for 14 damage, then arc to up to 2 more for 8 each. Hit enemies become Charged for 6s; Charged enemies take +15% Arc Coil damage and spark each other for 1 damage/s. 3+ Charged grant Circuit Surge (12s): arcs jump +1 target and deal +50% arc damage.',s:'Storm Cell (K, 18s cooldown): for 5s, zap the nearest enemy for 10 every 0.5s and refresh Charged. When it ends, every Charged enemy bursts for 15 AOE damage.'},
   seeker:{n:'Salvo',p:'Seeker Bolt (J): a slow homing star deals 12 damage and plants a Target mark for 8s, up to 3 marks (+8% damage taken from all sources per mark). 3+ marked enemies grant Full Lock (5s): bolts fire two at a time.',s:'Salvo (K, 18s cooldown): launch 5 homing bolts at marked enemies. Each bolt detonates its mark for 15 AOE damage.'},
-  rail:{n:'Overcharge',p:'Hold J to charge up to 1.2s, release to fire a piercing rail beam: 15-45 damage plus a burning line (6 damage/s for 1s). Piercing 3+ enemies triggers Mag Break: refunds 1s cooldown and releases a 10-damage shockwave.',s:'Overcharge (K, 18s cooldown): next 3 shots are instantly fully charged and fire a wider beam.'}
+  rail:{n:'Overcharge',p:'Hold J to charge up to 1.2s, release to fire a piercing rail beam: 15-45 damage plus a burning line (6 damage/s for 1s). Piercing 3+ enemies triggers Mag Break: refunds 1s cooldown and releases a 10-damage shockwave.',s:'Overcharge (K, 18s cooldown): next 3 shots are instantly fully charged and fire a wider beam.'},
+  eclipse:{n:'Pendulum Anchor',p:'Eclipse Arc (J): tap J (1s cooldown) to sweep the crescent blade 120° around you, hitting every enemy passed. Tip hits deal +50% damage, base hits -25%, and hits build Tension (0-5), which decays while idle. Hold J to enter Eclipse Orbit: the crescent blade spins and accelerates around you, reflects enemy projectiles that enter the orbit, every enemy in the orbit band takes 5 damage per second, and you move 60% slower. If you keep holding, the arc spins as usual for as long as you hold. Release J after holding for 1.5s to auto-lock the nearest enemy and spin-dash through it while spinning (invincible during the dash, slower dash speed); enemies swept by the spin-dash take 10 damage and are staggered. If no enemy is in range, releasing just ends the spin. 10s cooldown starts when the spin ends. Passive - Eclipse Brand: tip hits brand enemies for 4s; branded foes take +15% damage from Arc Slash, Tether Shear and Reels, and brands detonate on death or a following Arc Slash / Reel hit, dealing AOE damage, passing to the nearest enemy and granting +1 Tension. Killing a branded enemy with a tip hit releases a piercing Crescent Wave (180px, 12 damage).',s:'Pendulum Anchor (K, 18s cooldown starts on release): throw the blade up to 320px to embed it and tether yourself to it. While tethered, A/D orbits the anchor and W/S changes tether length. Tether Shear ticks damage and stagger enemies along the line. Press K during a glint (0.2s flash every 0.9s) for Eclipse Reel: double damage, wider cleave, no Tension loss and brands every enemy it passes. A missed glint or the 5s auto-release is a plain Reel and consumes all Tension. While the anchor is active you are invincible; when the skill ends you are exposed for 10s and take 25% more damage. Passive - Nightfall Return: when any Reel ends, the crescent flies back along the reel line to you, damaging and staggering everything it passes; an Eclipse Reel returns with double the hitbox and brands everything it passes.'}
  };
  for(const id in CLEAN){const w=weaponData[id];if(w){w.cleanName=CLEAN[id].n;w.cleanP=CLEAN[id].p;w.cleanS=CLEAN[id].s}}
 })();
@@ -11462,7 +12422,7 @@ function updateNatureEnemies(dt){
  }
  heartSpores=heartSpores.filter(s=>!s.dead);
  // Heart of Verdant healing grounds (from a failed charge): an overgrown bloom that
- // restores 3% of the heart's max HP every second for 10 seconds and poisons anything inside.
+ // restores 3% of the heart's max HP every second while the heart stays inside, and poisons anything inside.
  for(let g of heartGrounds){
   g.life=(g.life||0)-dt;
   g.tick=(g.tick||0)-dt;
@@ -11471,7 +12431,9 @@ function updateNatureEnemies(dt){
   if(g.tick<=0){
    g.tick=1;
    let owner=(g.src&&g.src.hp>0)?g.src:enemies.find(en=>en.type==='heartverdant'&&en.hp>0);
-   if(owner&&owner.hp>0&&owner.hp<owner.max){
+   // The bloom only heals the heart while the heart is standing inside it.
+   let inGround=!!owner&&Math.hypot(owner.x-g.x,owner.y-g.y)<=g.r;
+   if(inGround&&owner.hp>0&&owner.hp<owner.max){
     let before=owner.hp,heal=Math.max(1,Math.round(owner.max*HEART_GROUND_HEAL_PCT));
     owner.hp=Math.min(owner.max,owner.hp+heal);
     if(owner.hp>before){
@@ -12179,14 +13141,17 @@ function updateFrozenLotus(e,dt){
     e._breathCd=10;
     e._breathT=.9;
     lotusScreenT=3;
-    if(!musicaOscuraReflect('slow',e,{dur:2})){let stacks=Math.min(5,(blue.lotusSlowStacks||0)+1);
-    blue.lotusSlowStacks=stacks;}
+    let stacks=Math.min(5,(blue.lotusSlowStacks||0));
+    if(!musicaOscuraReflect('slow',e,{dur:2})){
+      stacks=Math.min(5,(blue.lotusSlowStacks||0)+1);
+      blue.lotusSlowStacks=stacks;
+      texts.push({x:blue.x,y:blue.y-blue.r-24,text:stacks>=5?'FREEZING BREATHE · MAX SLOW 50%':'FREEZING BREATHE · SLOW '+stacks*10+'%',color:'#bfeaff',life:1.1});
+    }
     let a0=Math.atan2(T.y-e.y,T.x-e.x);
     for(let i=0;i<18;i++){
       let a=a0+(Math.random()-.5)*.9, sp=1.5+Math.random()*3;
       particles.push({x:e.x+Math.cos(a)*e.r*.4, y:e.y+Math.sin(a)*e.r*.4, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp, life:.5+Math.random()*.35, max:.9, size:2+Math.random()*3, color:Math.random()<.5?'#eafcff':'#bfeaff', shape:Math.random()<.6?'mist':'snow'});
     }
-    texts.push({x:blue.x,y:blue.y-blue.r-24,text:stacks>=5?'FREEZING BREATHE · MAX SLOW 50%':'FREEZING BREATHE · SLOW '+stacks*10+'%',color:'#bfeaff',life:1.1});
     ring(e.x,e.y,'#bfeaff',e.r+50,'plain');
     ring(blue.x,blue.y,'#eafcff',blue.r+30,'plain');
     sfx('skill');
